@@ -3,6 +3,7 @@ import { existsSync } from "fs";
 import path from "path";
 import { execSync } from "child_process";
 import { resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
+import { LONG_FORM_MIN_DURATION_SEC } from "../src/motion/compile-edu-motion";
 
 interface RenderProbeRow {
   file: string;
@@ -12,6 +13,42 @@ interface RenderProbeRow {
   durationSec: number;
   sizeMb: string;
   withinCap: boolean;
+}
+
+export function evaluateRenderedMp4Probe(input: {
+  width: number;
+  height: number;
+  videoCodec: string;
+  audioCodec: string;
+  durationSec: number;
+  maxVerticalDurationSec?: number;
+  minLandscapeDurationSec?: number;
+}): {
+  orientation: "vertical" | "landscape" | "invalid";
+  isExpectedDim: boolean;
+  isH264Aac: boolean;
+  durationValid: boolean;
+  pass: boolean;
+} {
+  const maxVert = input.maxVerticalDurationSec ?? 88.0;
+  const minLand = input.minLandscapeDurationSec ?? LONG_FORM_MIN_DURATION_SEC;
+  const isVertical = input.width === 1080 && input.height === 1920;
+  const isLandscape = input.width === 1920 && input.height === 1080;
+  const orientation = isVertical ? "vertical" : isLandscape ? "landscape" : "invalid";
+  const isExpectedDim = isVertical || isLandscape;
+  const isH264Aac = input.videoCodec === "h264" && input.audioCodec === "aac";
+  const durationValid = isVertical
+    ? input.durationSec > 0 && input.durationSec <= maxVert
+    : isLandscape
+      ? input.durationSec >= minLand
+      : false;
+  return {
+    orientation,
+    isExpectedDim,
+    isH264Aac,
+    durationValid,
+    pass: isExpectedDim && isH264Aac && durationValid,
+  };
 }
 
 async function listMp4Files(dir: string): Promise<string[]> {
@@ -52,11 +89,15 @@ async function main() {
   await fs.mkdir(previewDir, { recursive: true });
 
   let maxDurationSec = 88.0;
+  let minLandscapeDurationSec = LONG_FORM_MIN_DURATION_SEC;
   const specPath = path.join(storyDir, "motion-spec.json");
   if (existsSync(specPath)) {
     const spec = JSON.parse(await fs.readFile(specPath, "utf-8"));
     if (typeof spec?.pacing?.maxVerticalDurationSec === "number") {
       maxDurationSec = spec.pacing.maxVerticalDurationSec;
+    }
+    if (typeof spec?.longFormPacing?.minLandscapeDurationSec === "number") {
+      minLandscapeDurationSec = spec.longFormPacing.minLandscapeDurationSec;
     }
   }
 
@@ -83,12 +124,16 @@ async function main() {
       throw new Error(`Invalid video/audio stream in rendered MP4: ${mp4}`);
     }
 
-    const isExpectedDim =
-      (vStream.width === 1080 && vStream.height === 1920) ||
-      (vStream.width === 1920 && vStream.height === 1080);
-    const isH264Aac = vStream.codec_name === "h264" && aStream.codec_name === "aac";
-    const withinCap = dur <= maxDurationSec;
-    if (!isExpectedDim || !isH264Aac || !withinCap) {
+    const evaluation = evaluateRenderedMp4Probe({
+      width: vStream.width,
+      height: vStream.height,
+      videoCodec: vStream.codec_name,
+      audioCodec: aStream.codec_name,
+      durationSec: dur,
+      maxVerticalDurationSec: maxDurationSec,
+      minLandscapeDurationSec,
+    });
+    if (!evaluation.pass) {
       hasViolation = true;
     }
 
@@ -102,11 +147,13 @@ async function main() {
       codecs: `${vStream.codec_name}/${aStream.codec_name}`,
       durationSec: Number(dur.toFixed(2)),
       sizeMb: `${(st.size / 1024 / 1024).toFixed(2)} MB`,
-      withinCap: withinCap && isExpectedDim && isH264Aac,
+      withinCap: evaluation.pass,
     });
 
-    // Extract Intro, Focal Story Beat, Moral, and Outro review frames from timeline cues
-    const tlPath = path.join(storyDir, "motion", lang.toLowerCase(), "timeline.json");
+    const orientTag = vStream.width > vStream.height ? "16x9" : "9x16";
+    const orientTlPath = path.join(storyDir, "motion", lang.toLowerCase(), `timeline-${orientTag}.json`);
+    const fallbackTlPath = path.join(storyDir, "motion", lang.toLowerCase(), "timeline.json");
+    const tlPath = existsSync(orientTlPath) ? orientTlPath : fallbackTlPath;
     if (existsSync(tlPath)) {
       const tl = JSON.parse(await fs.readFile(tlPath, "utf-8"));
       const chapters = tl.chapters || [];
@@ -123,7 +170,6 @@ async function main() {
         outro ? { label: "outro", sec: outro.start + 1.4 } : null,
       ].filter(Boolean) as Array<{ label: string; sec: number }>;
 
-      const orientTag = vStream.width > vStream.height ? "16x9" : "9x16";
       for (const cue of cues) {
         const outPng = path.join(previewDir, `${lang.toLowerCase()}-${orientTag}-${cue.label}.png`);
         execSync(`${ffmpeg} -y -ss ${fmtTimestamp(cue.sec)} -i "${mp4}" -frames:v 1 "${outPng}"`, {
@@ -134,7 +180,9 @@ async function main() {
   }
 
   console.log(`\n==================================================================`);
-  console.log(`🔍 EDU-MOTION RENDER VERIFICATION: [${bookSlug}] (cap <= ${maxDurationSec}s)`);
+  console.log(
+    `🔍 EDU-MOTION RENDER VERIFICATION: [${bookSlug}] (9:16 <= ${maxDurationSec}s | 16:9 >= ${minLandscapeDurationSec}s)`
+  );
   for (const r of rows) {
     console.log(
       `   ${r.withinCap ? "✅" : "❌"} [${r.lang}] ${r.file.padEnd(50)} ${r.dimensions} ${r.codecs} ${r.durationSec.toFixed(2)}s (${r.sizeMb})`
@@ -147,7 +195,7 @@ async function main() {
     const md = [
       `### 🎬 Edu-Motion Preview Verification — \`${bookSlug}\``,
       ``,
-      `| Lang | File | Resolution | Codecs | Duration (cap ≤ ${maxDurationSec}s) | Size | Gate |`,
+      `| Lang | File | Resolution | Codecs | Duration (9:16 ≤ ${maxDurationSec}s / 16:9 ≥ ${minLandscapeDurationSec}s) | Size | Gate |`,
       `|---|---|---|---|---:|---:|---|`,
       ...rows.map(
         (r) =>
@@ -161,11 +209,17 @@ async function main() {
   }
 
   if (hasViolation) {
-    throw new Error(`One or more rendered MP4s failed stream, resolution, or duration <= ${maxDurationSec}s checks.`);
+    throw new Error(
+      `One or more rendered MP4s failed stream, resolution, or duration checks (9:16 <= ${maxDurationSec}s, 16:9 >= ${minLandscapeDurationSec}s).`
+    );
   }
 }
 
-main().catch((err) => {
-  console.error("❌ Render verification failed:", err);
-  process.exit(1);
-});
+if (process.argv[1]?.includes("verify-edu-motion-renders")) {
+  main()
+    .then(() => process.exit(0))
+    .catch((err) => {
+      console.error("❌ Render verification failed:", err);
+      process.exit(1);
+    });
+}

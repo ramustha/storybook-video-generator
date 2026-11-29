@@ -310,7 +310,9 @@ async function main() {
   console.log(`\n🎉 All renders completed successfully for "${rawManifest.title}"!`);
 }
 
-main().catch((err) => {
-  console.error("Render failed:", err);
-  process.exit(1);
-});
+main()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error("Render failed:", err);
+    process.exit(1);
+  });
