@@ -917,6 +917,27 @@ export async function pushDraftMotionSpec(
   return draftKey;
 }
 
+export async function hasDraftMotionSpecInR2(bookSlug: string): Promise<boolean> {
+  try {
+    const r2 = await loadR2Config();
+    const s3 = getS3Client(r2);
+    for (const key of [
+      `drafts/edu-motion/${bookSlug}/motion-spec.json`,
+      `stories/${bookSlug}/motion-spec.json`,
+    ]) {
+      try {
+        await s3.send(new HeadObjectCommand({ Bucket: r2.bucketName, Key: key }));
+        return true;
+      } catch {
+        // Check next candidate
+      }
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Pulls a story's `motion-spec.json` from `drafts/edu-motion/<slug>/motion-spec.json`
  * (or falls back to promoted `stories/<slug>/motion-spec.json`) onto local disk for CI preview.

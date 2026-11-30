@@ -1,5 +1,6 @@
 import assert from "assert";
 import fs from "fs/promises";
+import os from "os";
 import path from "path";
 import {
   buildLongFormChapters,
@@ -10,7 +11,10 @@ import {
 } from "../src/motion/compile-edu-motion";
 import { buildHostCircularBadgeSvg } from "../src/motion/character-registry";
 import { validateStoryMotionSpec } from "../src/motion/edu-motion-spec";
+import { generateEduMotionSpec, pickVisualThemeForBook } from "../src/motion/generate-edu-motion-spec";
 import { buildOverlayScenesHtml } from "../src/motion/overlay-scenes";
+import { decideMotionSpecAction } from "./buffer-prerender";
+import { evaluateRenderedMp4Probe } from "./verify-edu-motion-renders";
 
 async function runTests() {
   // 1. Sentence splitter preserves child-friendly pauses and decimal numbers
@@ -144,10 +148,161 @@ async function runTests() {
     `Expected long-form duration >= ${LONG_FORM_MIN_DURATION_SEC}s, got ${longPlan.fittedTotalSec}s`
   );
 
-  console.log("✅ All 7 Universal Edu-Motion unit checks passed!");
+  // 9. Buffer pre-render Full-Motion resolution precedence & H+3 auto-heal boundary
+  assert.strictEqual(
+    decideMotionSpecAction({
+      hasLocalSpec: true,
+      hasR2Manifest: false,
+      hasR2DraftSpec: false,
+      withinAutoHealWindow: false,
+    }),
+    "use-local"
+  );
+  assert.strictEqual(
+    decideMotionSpecAction({
+      hasLocalSpec: false,
+      hasR2Manifest: true,
+      hasR2DraftSpec: true,
+      withinAutoHealWindow: true,
+    }),
+    "pull-story"
+  );
+  assert.strictEqual(
+    decideMotionSpecAction({
+      hasLocalSpec: false,
+      hasR2Manifest: false,
+      hasR2DraftSpec: true,
+      withinAutoHealWindow: false,
+    }),
+    "pull-draft"
+  );
+  assert.strictEqual(
+    decideMotionSpecAction({
+      hasLocalSpec: false,
+      hasR2Manifest: false,
+      hasR2DraftSpec: false,
+      withinAutoHealWindow: false,
+    }),
+    "remind-gap"
+  );
+  assert.strictEqual(
+    decideMotionSpecAction({
+      hasLocalSpec: false,
+      hasR2Manifest: false,
+      hasR2DraftSpec: false,
+      withinAutoHealWindow: true,
+    }),
+    "auto-generate"
+  );
+  assert.strictEqual(
+    decideMotionSpecAction({
+      hasLocalSpec: false,
+      hasR2Manifest: false,
+      hasR2DraftSpec: false,
+      withinAutoHealWindow: false,
+      forceAutoGenerate: true,
+    }),
+    "auto-generate"
+  );
+
+  // 10. Automated Edu-Motion spec generator handles upcoming BUDI books cleanly
+  const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "edu-motion-gen-test-"));
+  try {
+    const cases: Array<{ slug: string; expectedTheme: string }> = [
+      { slug: "edu-budi-petualang-antariksa", expectedTheme: "cosmos" },
+      { slug: "edu-budi-keajaiban-di-langit", expectedTheme: "cosmos" },
+      { slug: "edu-budi-petualangan-di-gedung-aneh", expectedTheme: "science" },
+      { slug: "edu-budi-dengar-laut-mengalun", expectedTheme: "ocean" },
+    ];
+    for (const tc of cases) {
+      const outPath = path.join(tmpDir, tc.slug, "motion-spec.json");
+      const gen = await generateEduMotionSpec({
+        bookSlug: tc.slug,
+        outputPath: outPath,
+        skipPdf: true,
+        skipLlm: true,
+      });
+      assert.strictEqual(gen.reusedExisting, false);
+      assert.strictEqual(gen.spec.book.slug, tc.slug);
+      assert(gen.spec.book.coverUrl?.startsWith("http"), `${tc.slug} should resolve official BUDI coverUrl`);
+      const actorIds = new Set(gen.spec.actors.map((a) => `#${a.id}`));
+      for (const ch of gen.spec.chapters) {
+        for (const act of ch.actions || []) {
+          const targets = Array.isArray(act.target) ? act.target : [act.target];
+          for (const t of targets) {
+            assert(actorIds.has(t), `${tc.slug} action targets missing actor ${t}`);
+          }
+        }
+      }
+      const theme = pickVisualThemeForBook({
+        slug: gen.spec.book.budiSlug || tc.slug,
+        title: gen.spec.book.title,
+        author: gen.spec.book.author,
+        theme: gen.spec.book.theme,
+      });
+      assert.strictEqual(theme.kind, tc.expectedTheme);
+
+      // Second call without --force must reuse the existing spec (manual override protection)
+      const reused = await generateEduMotionSpec({
+        bookSlug: tc.slug,
+        outputPath: outPath,
+        skipPdf: true,
+        skipLlm: true,
+      });
+      assert.strictEqual(reused.reusedExisting, true);
+    }
+  } finally {
+    await fs.rm(tmpDir, { recursive: true, force: true });
+  }
+
+  // 11. Orientation-aware MP4 verification gate (9:16 <= 88s, 16:9 >= 485s)
+  assert.strictEqual(
+    evaluateRenderedMp4Probe({
+      width: 1080,
+      height: 1920,
+      videoCodec: "h264",
+      audioCodec: "aac",
+      durationSec: 74.66,
+    }).pass,
+    true
+  );
+  assert.strictEqual(
+    evaluateRenderedMp4Probe({
+      width: 1080,
+      height: 1920,
+      videoCodec: "h264",
+      audioCodec: "aac",
+      durationSec: 91.2,
+    }).pass,
+    false
+  );
+  assert.strictEqual(
+    evaluateRenderedMp4Probe({
+      width: 1920,
+      height: 1080,
+      videoCodec: "h264",
+      audioCodec: "aac",
+      durationSec: 485.51,
+    }).pass,
+    true
+  );
+  assert.strictEqual(
+    evaluateRenderedMp4Probe({
+      width: 1920,
+      height: 1080,
+      videoCodec: "h264",
+      audioCodec: "aac",
+      durationSec: 75.0,
+    }).pass,
+    false
+  );
+
+  console.log("✅ All 11 Universal Edu-Motion & Self-Healing unit checks passed!");
 }
 
-runTests().catch((err) => {
-  console.error("❌ Unit test failure:", err);
-  process.exit(1);
-});
+runTests()
+  .then(() => process.exit(0))
+  .catch((err) => {
+    console.error("❌ Unit test failure:", err);
+    process.exit(1);
+  });
