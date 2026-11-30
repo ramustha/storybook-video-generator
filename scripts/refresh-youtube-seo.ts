@@ -9,6 +9,7 @@ import {
   extractStoryMoralDescription,
   resolveYoutubeLanguageConfig,
   buildYoutubeLocalizations,
+  buildEngagementComment,
 } from "./lib/seo-formatter";
 import { db } from "./lib/db";
 
@@ -50,6 +51,7 @@ function delay(ms: number) {
 async function main() {
   const args = process.argv.slice(2);
   const isDryRun = args.includes("--dry-run");
+  const postComments = args.includes("--post-comments");
   const targetSlug = args.find((a) => a.startsWith("--book="))?.split("=")[1];
   const targetLang = args.find((a) => a.startsWith("--lang="))?.split("=")[1] as "id" | "en" | undefined;
 
@@ -110,6 +112,27 @@ async function main() {
 
   console.log(`✔ Found ${ytPubs.length} published YouTube videos in catalog.`);
 
+  let playlistCache: Record<string, string> = {};
+  const playlistCachePath = path.join(CONFIG_DIR, "youtube-playlists.json");
+  if (existsSync(playlistCachePath)) {
+    try {
+      playlistCache = JSON.parse(readFileSync(playlistCachePath, "utf-8"));
+    } catch {}
+  }
+
+  // Index paired 16:9 full episode URLs so every 9:16 Short funnels traffic to its full episode
+  const landscapeUrlByKey = new Map<string, string>();
+  for (const item of ytPubs) {
+    const isVert =
+      item.format?.toLowerCase().includes("short") ||
+      item.format?.toLowerCase().includes("9:16") ||
+      item.aspectRatio === "9:16";
+    if (!isVert && item.storySlug && item.videoId) {
+      const l = item.language === "en" ? "en" : "id";
+      landscapeUrlByKey.set(`${item.storySlug}::${l}`, `https://youtu.be/${item.videoId}`);
+    }
+  }
+
   let updatedCount = 0;
   let skippedCount = 0;
 
@@ -154,10 +177,28 @@ async function main() {
 
     // Special handling for marathon compilations to keep high-retention title
     const isCompilation = slug.startsWith("bedtime-") || pub.category?.toLowerCase().includes("compilation") || pub.category?.toLowerCase().includes("marathon");
+    const isEduMotion = slug.startsWith("edu-") || storyJson?.pipelineTrack === "edu-motion";
+    const playlistKey = isCompilation
+      ? `marathon-${lang}`
+      : isEduMotion
+        ? `edu-${lang}`
+        : `bedtime-${lang}`;
+    const playlistUrl = playlistCache[playlistKey]
+      ? `https://www.youtube.com/playlist?list=${playlistCache[playlistKey]}`
+      : undefined;
+    const fullEpisodeUrl = isVertical
+      ? landscapeUrlByKey.get(`${slug}::${lang}`) ||
+        (storyJson?.publications?.youtube?.[lang]?.landscape?.id
+          ? `https://youtu.be/${storyJson.publications.youtube[lang].landscape.id}`
+          : undefined)
+      : undefined;
+    const hook = storyJson?.thumbnailConfig?.[lang]?.hook;
+
     let seo = generateSeoMetadata({
       bookSlug: slug,
       title,
       originalTitle: storyJson?.originalTitle,
+      hook,
       lang,
       format,
       author,
@@ -167,6 +208,8 @@ async function main() {
       chapters,
       license,
       publisher,
+      fullEpisodeUrl,
+      playlistUrl,
     });
 
     if (isCompilation) {
@@ -184,6 +227,7 @@ async function main() {
           bookSlug: slug,
           title,
           originalTitle: storyJson?.originalTitle,
+          hook: storyJson?.thumbnailConfig?.[altLang]?.hook,
           lang,
           format,
           author,
@@ -233,6 +277,42 @@ async function main() {
       pub.videoTitle = seo.title;
       updatedCount++;
       console.log(`   ✔ Video ${videoId} successfully updated with new SEO metadata!`);
+
+      if (postComments) {
+        try {
+          const existing = await youtube.commentThreads.list({
+            part: ["id"],
+            videoId,
+            maxResults: 1,
+          });
+          if (!existing.data.items || existing.data.items.length === 0) {
+            await youtube.commentThreads.insert({
+              part: ["snippet"],
+              requestBody: {
+                snippet: {
+                  videoId,
+                  topLevelComment: {
+                    snippet: {
+                      textOriginal: buildEngagementComment({
+                        title,
+                        lang,
+                        platform: "youtube",
+                        format,
+                        moralHeadline,
+                        fullEpisodeUrl,
+                        playlistUrl,
+                      }),
+                    },
+                  },
+                },
+              },
+            });
+            console.log(`   💬 Posted initial engagement comment on ${videoId}.`);
+          }
+        } catch (cErr: any) {
+          console.warn(`   ⚠️ Engagement comment skipped for ${videoId}: ${cErr.message}`);
+        }
+      }
 
       // Gentle pause to respect YouTube API rate limits
       await delay(1200);

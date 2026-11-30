@@ -48,6 +48,10 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.PERSONAL_TELEGRAM_CHAT_ID || secrets.TELEGRAM_CHAT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.PERSONAL_R2_ACCOUNT_ID }}
+          R2_ACCOUNT_ID: ${{ secrets.PERSONAL_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.PERSONAL_R2_ACCESS_KEY_ID }}
+          R2_SECRET_KEY: ${{ secrets.PERSONAL_R2_SECRET_ACCESS_KEY }}
+          R2_PUBLIC_DOMAIN: ${{ secrets.PERSONAL_R2_PUBLIC_DOMAIN }}
         run: |
           mkdir -p config
 
@@ -91,6 +95,20 @@ jobs:
           }
           EOF
 
+          # 3.5 Setup config/r2-config.json for live stats snapshot persistence
+          if [ -n "${R2_ACCOUNT_ID}" ] && [ -n "${R2_ACCESS_KEY_ID}" ] && [ -n "${R2_SECRET_KEY}" ]; then
+            cat <<EOF > config/r2-config.json
+          {
+            "accountId": "${R2_ACCOUNT_ID}",
+            "endpoint": "https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+            "accessKeyId": "${R2_ACCESS_KEY_ID}",
+            "secretAccessKey": "${R2_SECRET_KEY}",
+            "bucketName": "zayn-storybook",
+            "publicDomain": "${R2_PUBLIC_DOMAIN:-https://pub-f2786231e5e34f19a6860d7fe9ddd569.r2.dev}"
+          }
+          EOF
+          fi
+
           # 4. Setup YouTube credentials if available
           if [ -n "${YOUTUBE_CLIENT_ID}" ] && [ -n "${YOUTUBE_CLIENT_SECRET}" ]; then
             cat <<EOF > config/youtube-credentials.json
@@ -132,7 +150,12 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || secrets.PERSONAL_R2_ACCOUNT_ID }}
+          R2_ACCOUNT_ID: ${{ secrets.PERSONAL_R2_ACCOUNT_ID }}
+          R2_ACCESS_KEY_ID: ${{ secrets.PERSONAL_R2_ACCESS_KEY_ID }}
+          R2_SECRET_KEY: ${{ secrets.PERSONAL_R2_SECRET_ACCESS_KEY }}
+          R2_PUBLIC_DOMAIN: ${{ secrets.PERSONAL_R2_PUBLIC_DOMAIN }}
         run: |
+          npx tsx scripts/manage-story-storage.ts stats-push || true
           npm run docs:portal
           npx wrangler pages deploy docs --project-name storybook-catalog --branch main --commit-dirty=true
 

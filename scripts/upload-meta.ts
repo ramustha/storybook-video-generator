@@ -6,8 +6,10 @@ import { spawn } from "child_process";
 import { S3Client, PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { db } from "./lib/db";
 import {
+  buildEngagementComment,
+  buildFocusedSocialHashtags,
   buildSocialEngagementCta,
-  resolveRelatedPublishedVideos,
+  extractStoryMoral,
 } from "./lib/seo-formatter";
 import {
   checkInstagramPublishAllowed,
@@ -190,13 +192,17 @@ async function loadR2Config(): Promise<R2Config> {
 }
 
 /**
- * Builds rich, engaging caption adapted to any story.
+ * Builds rich, native-engagement caption adapted to story, language, format, and Meta surface.
  */
-export function buildCaption(story: any, lang: "id" | "en", format: "vertical" | "landscape"): string {
+export function buildCaption(
+  story: any,
+  lang: "id" | "en",
+  format: "vertical" | "landscape",
+  platform: "facebook" | "instagram" = "facebook"
+): string {
   const isLandscape = format === "landscape";
   const isEn = lang === "en";
 
-  // Dynamic moral lesson extraction with comprehensive fallback
   let moral = "";
   if (isEn) {
     moral = story.moral?.summaryEn || story.moral?.headlineEn;
@@ -219,29 +225,24 @@ export function buildCaption(story: any, lang: "id" | "en", format: "vertical" |
   }
 
   const ctaLine = buildSocialEngagementCta(lang, isLandscape ? "watch" : "reel");
+  const hashtags = buildFocusedSocialHashtags(lang, platform, format);
 
   if (lang === "id") {
     const rawTitle = (story.title || "Cerita Anak Bergambar").replace(/\(.*\)/, "").trim();
-    const hook = story.thumbnailConfig?.id?.hook || story.thumbnailConfig?.id?.headlineTop || "Kisah seru dan penuh tawa!";
+    const hook = story.thumbnailConfig?.id?.hook || story.thumbnailConfig?.id?.headlineTop || "Kisah seru penuh pelajaran baik!";
     const badge = story.thumbnailConfig?.id?.badge || "Dongeng Animasi Anak";
     const sticker = story.thumbnailConfig?.id?.sticker ? ` ${story.thumbnailConfig.id.sticker}` : "";
     const bedtimeHook = story.thumbnailConfig?.id?.bedtimeHook || "Cerita edukatif untuk menemani si kecil belajar nilai kebaikan.";
-    const hashtags = isLandscape
-      ? "#CeritaAnak #DongengAnak #Storybook #BukuAnak #AnimasiAnak #BedtimeStory #EdukasiAnak #BukuCeritaAnak #ZaynStorybook #FacebookWatch #VideoAnak"
-      : "#CeritaAnak #DongengAnak #Storybook #KidsStory #AnimasiAnak #Reels #FacebookReels #InstagramReels #BedtimeStory #EdukasiAnak #BukuCeritaAnak #ZaynStorybook";
 
-    return `${rawTitle} 📖✨\n\n${hook}${sticker}\n${bedtimeHook}\n\n✨ Nilai Moral: ${moral}\n\n${ctaLine}\n\n📖 ${badge} — Zayn Storybook\n${hashtags}`;
+    return `${rawTitle}! ${hook}${sticker}\n\n${ctaLine}\n\n✨ Nilai Moral: ${moral}\n${bedtimeHook}\n\n📖 ${badge} — Zayn Storybook\n${hashtags}`;
   } else {
     const rawTitle = story.originalTitle || story.title || "Kids Storybook";
-    const hook = story.thumbnailConfig?.en?.hook || story.thumbnailConfig?.en?.headlineTop || "A wonderful story for kids!";
+    const hook = story.thumbnailConfig?.en?.hook || story.thumbnailConfig?.en?.headlineTop || "A heartwarming story for kids!";
     const badge = story.thumbnailConfig?.en?.badge || "Animated Children's Book";
     const sticker = story.thumbnailConfig?.en?.sticker ? ` ${story.thumbnailConfig.en.sticker}` : "";
     const bedtimeHook = story.thumbnailConfig?.en?.bedtimeHook || "A delightful bedtime tale for children.";
-    const hashtags = isLandscape
-      ? "#KidsBooks #Storytime #BedtimeStory #Animation #ChildrensBook #KidsAnimation #ZaynStorybook #FacebookWatch #ReadAloud"
-      : "#KidsBooks #Storytime #BedtimeStory #Animation #Reels #InstagramReels #FacebookReels #ChildrensBook #KidsAnimation #ZaynStorybook";
 
-    return `${rawTitle} 📖✨\n\n${hook}${sticker}\n${bedtimeHook}\n\n✨ Moral Lesson: ${moral}\n\n${ctaLine}\n\n📖 ${badge} — Zayn Storybook\n${hashtags}`;
+    return `${rawTitle}! ${hook}${sticker}\n\n${ctaLine}\n\n✨ Moral Lesson: ${moral}\n${bedtimeHook}\n\n📖 ${badge} — Zayn Storybook\n${hashtags}`;
   }
 }
 
@@ -430,7 +431,8 @@ async function uploadToInstagramReels(
   shareToFeed: boolean,
   bookSlug: string,
   lang: string,
-  thumbnailPath?: string
+  thumbnailPath?: string,
+  firstComment?: string
 ): Promise<{ mediaId: string; permalink: string }> {
   console.log(`\n==================================================`);
   console.log(`📸 STARTING INSTAGRAM REELS UPLOAD (CLOUDFLARE R2)`);
@@ -535,6 +537,27 @@ async function uploadToInstagramReels(
     console.log(`\n🎉 INSTAGRAM REEL LIVE!`);
     console.log(`🔗 Link: ${permalink}`);
     await recordInstagramPublishSuccess({ kind: "reel", bookSlug, mediaId });
+
+    if (firstComment) {
+      try {
+        const cRes = await fetch(`https://graph.facebook.com/v21.0/${mediaId}/comments`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            message: firstComment,
+            access_token: config.pageAccessToken,
+          }),
+        });
+        const cData: any = await cRes.json().catch(() => ({}));
+        if (cRes.ok && cData?.id) {
+          console.log(`   💬 Posted Instagram engagement first comment (${cData.id}).`);
+        } else {
+          console.warn(`   ⚠️ Instagram first comment skipped (non-fatal): ${JSON.stringify(cData).slice(0, 180)}`);
+        }
+      } catch (cErr: any) {
+        console.warn(`   ⚠️ Instagram first comment warning: ${cErr.message}`);
+      }
+    }
 
     return { mediaId, permalink };
   } catch (err: any) {
@@ -681,12 +704,30 @@ async function findLiveFacebookVideoByTitle(
  * Uploads video to Facebook Page feed using Cloudflare R2 file_url or local multipart form-data.
  * Handles both Normal Videos (16:9 Landscape) and Reels (9:16 Vertical).
  */
-function buildFacebookVideoFirstComment(bookSlug: string, lang: "id" | "en"): string | undefined {
-  const related = resolveRelatedPublishedVideos(bookSlug, lang, 2);
-  if (related.length === 0) return undefined;
-  return lang === "id"
-    ? `🌙 Lanjut nonton dongeng berikutnya di YouTube @zayn.storybook:\n${related.map((r) => `▶️ "${r.title}": ${r.url}`).join("\n")}\n➕ Follow halaman Zayn Storybook biar tidak ketinggalan dongeng baru setiap malam!`
-    : `🌙 Watch next on YouTube @zayn.storybook:\n${related.map((r) => `▶️ "${r.title}": ${r.url}`).join("\n")}\n➕ Follow Zayn Storybook Page so your family never misses bedtime storytime!`;
+function buildFacebookVideoFirstComment(
+  title: string,
+  lang: "id" | "en",
+  moralHeadline?: string
+): string {
+  return buildEngagementComment({
+    title,
+    lang,
+    platform: "facebook",
+    moralHeadline,
+  });
+}
+
+function buildInstagramFirstComment(
+  title: string,
+  lang: "id" | "en",
+  moralHeadline?: string
+): string {
+  return buildEngagementComment({
+    title,
+    lang,
+    platform: "instagram",
+    moralHeadline,
+  });
 }
 
 async function uploadToFacebookPage(
@@ -935,7 +976,7 @@ async function main() {
         config,
         "landscape",
         thumbnailPath,
-        buildFacebookVideoFirstComment(`kompilasi-${options.compilationTheme}`, options.lang)
+        buildFacebookVideoFirstComment(title, options.lang)
       );
 
       console.log(`\n🎉 COMPILATION VIDEO [${options.lang.toUpperCase()}] LIVE ON FACEBOOK WATCH!`);
@@ -1043,10 +1084,12 @@ async function main() {
     thumbnailPath = path.join(storyDir, "assets", "cover.png");
   }
 
-  // Generate caption and title
-  const caption = buildCaption(story, options.lang, options.format as "vertical" | "landscape");
+  // Generate platform-tailored captions, title, and engagement first comments
+  const caption = buildCaption(story, options.lang, options.format as "vertical" | "landscape", "facebook");
+  const igCaption = buildCaption(story, options.lang, "vertical", "instagram");
   const rawTitle = options.lang === "en" ? (story.originalTitle || story.title) : story.title;
   const title = (rawTitle || "Cerita Anak").replace(/\(.*\)/, "").trim();
+  const moralHeadline = extractStoryMoral(story, options.lang as "id" | "en");
 
   console.log("\n📝 GENERATED METADATA:");
   console.log(`📌 Title      : ${title}`);
@@ -1152,7 +1195,7 @@ async function main() {
             config,
             options.format as "vertical" | "landscape",
             thumbnailPath,
-            buildFacebookVideoFirstComment(options.bookSlug, options.lang as "id" | "en")
+            buildFacebookVideoFirstComment(title, options.lang as "id" | "en", moralHeadline)
           );
 
           if (!story.publications.facebook) story.publications.facebook = {};
@@ -1183,12 +1226,13 @@ async function main() {
           try {
             const igResult = await uploadToInstagramReels(
               { publicUrl: publicVideoUrl },
-              caption,
+              igCaption,
               config,
               options.shareToFeed,
               options.bookSlug,
               options.lang,
-              thumbnailPath
+              thumbnailPath,
+              buildInstagramFirstComment(title, options.lang as "id" | "en", moralHeadline)
             );
 
             if (!story.publications.instagram) story.publications.instagram = {};
@@ -1234,7 +1278,7 @@ async function main() {
       config,
       options.format as "vertical" | "landscape",
       thumbnailPath,
-      buildFacebookVideoFirstComment(options.bookSlug, options.lang as "id" | "en")
+      buildFacebookVideoFirstComment(title, options.lang as "id" | "en", moralHeadline)
     );
 
     if (!story.publications.facebook) story.publications.facebook = {};
@@ -1256,12 +1300,13 @@ async function main() {
     }
     const igResult = await uploadToInstagramReels(
       { localPath: videoPath },
-      caption,
+      igCaption,
       config,
       options.shareToFeed,
       options.bookSlug,
       options.lang,
-      thumbnailPath
+      thumbnailPath,
+      buildInstagramFirstComment(title, options.lang as "id" | "en", moralHeadline)
     );
 
     if (!story.publications.instagram) story.publications.instagram = {};

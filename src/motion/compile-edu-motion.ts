@@ -863,6 +863,35 @@ function buildAlt1StageCss(options: {
   .sub-word.active {
     background: var(--yellow); color: #03045E; transform: scale(1.06);
   }
+  #mid-cta-pill {
+    position: absolute;
+    top: 86px; left: 36px;
+    z-index: 45;
+    opacity: 0;
+    display: inline-flex; align-items: center; gap: 14px;
+    padding: 12px 22px;
+    border-radius: 999px;
+    background: rgba(9, 20, 44, 0.90);
+    border: 3px solid #FACC15;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.48);
+    pointer-events: none;
+  }
+  body.landscape #mid-cta-pill {
+    top: 34px; left: 42px;
+    padding: 10px 20px; gap: 12px;
+  }
+  #mid-cta-pill .cta-play {
+    width: 44px; height: 44px; border-radius: 50%;
+    background: linear-gradient(135deg, #EF4444, #DC2626);
+    display: flex; align-items: center; justify-content: center;
+    color: #FFFFFF; font-size: 20px; font-weight: 900; flex-shrink: 0;
+  }
+  #mid-cta-pill .cta-main {
+    color: #FEF08A; font-size: 23px; font-weight: 900; line-height: 1.15;
+  }
+  #mid-cta-pill .cta-sub {
+    color: #E2E8F0; font-size: 16px; font-weight: 700; line-height: 1.15;
+  }
   ${buildOverlayScenesCss()}`;
 }
 
@@ -891,6 +920,15 @@ function compileDeclarativeMotionJs(spec: StoryMotionSpec, timelineData: Compile
   if (outroChap) {
     lines.push(`tl.fromTo("#overlay-outro", { opacity: 0, scale: 0.94 }, { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, ${Math.max(0, outroChap.start + 0.05).toFixed(3)});`);
     lines.push(`tl.to("#outro-sub-btn", { scale: 1.07, duration: 0.45, yoyo: true, repeat: 5, ease: "sine.inOut" }, ${Math.max(0, outroChap.start + 0.55).toFixed(3)});`);
+  }
+
+  // Non-intrusive mid-story Like & Subscribe pill (appears at ~38% runtime, clear of Intro/Outro)
+  const storyStartSec = coverChap ? coverChap.end + 1.0 : 2.0;
+  const storyEndSec = outroChap ? outroChap.start - 1.5 : timelineData.totalDuration - 2.0;
+  if (storyEndSec - storyStartSec >= 10) {
+    const midAt = Math.min(storyEndSec - 5.2, storyStartSec + (storyEndSec - storyStartSec) * 0.36);
+    lines.push(`tl.fromTo("#mid-cta-pill", { opacity: 0, y: -16 }, { opacity: 1, y: 0, duration: 0.45, ease: "back.out(1.5)" }, ${midAt.toFixed(3)});`);
+    lines.push(`tl.to("#mid-cta-pill", { opacity: 0, y: -12, duration: 0.38, ease: "power2.in" }, ${(midAt + 4.4).toFixed(3)});`);
   }
 
   // On-demand callouts ONLY for chapters carrying a callout (zero text clutter during Intro/Moral/Outro!)
@@ -1274,6 +1312,14 @@ ${buildAlt1StageCss({
     outro: spec.outro,
     coverDataUri,
   })}
+
+  <div id="mid-cta-pill">
+    <div class="cta-play">▶</div>
+    <div>
+      <div class="cta-main">👍 Like &amp; Subscribe! 🔔</div>
+      <div class="cta-sub">${lang === "en" ? "@ZaynStorybook • New stories daily" : "@ZaynStorybook • Dongeng baru tiap hari"}</div>
+    </div>
+  </div>
 
   <section id="narrator-dock">
     <div id="host-badge">

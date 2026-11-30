@@ -14,6 +14,7 @@ import {
   extractStoryMoralDescription,
   resolveYoutubeLanguageConfig,
   buildYoutubeLocalizations,
+  buildEngagementComment,
 } from "./lib/seo-formatter";
 import { db } from "./lib/db";
 
@@ -547,6 +548,35 @@ async function updateVideoMetadata(
     console.log(`✔ Video metadata updated successfully for ${videoId}`);
   } catch (err: any) {
     console.warn(`⚠️ Video metadata update error: ${err.message}`);
+  }
+}
+
+async function postYoutubeFirstComment(
+  youtube: any,
+  videoId: string,
+  commentText: string
+): Promise<string | undefined> {
+  if (!youtube || !videoId || !commentText.trim()) return undefined;
+  try {
+    const res = await youtube.commentThreads.insert({
+      part: ["snippet"],
+      requestBody: {
+        snippet: {
+          videoId,
+          topLevelComment: {
+            snippet: {
+              textOriginal: commentText,
+            },
+          },
+        },
+      },
+    });
+    const commentId = res?.data?.id;
+    console.log(`   💬 Posted YouTube engagement first comment (${commentId || "ok"}).`);
+    return commentId;
+  } catch (err: any) {
+    console.warn(`   ⚠️ YouTube first comment skipped (non-fatal): ${err?.message || err}`);
+    return undefined;
   }
 }
 
@@ -1208,6 +1238,7 @@ async function main() {
       (isEn
         ? (manifest.exports as any)?.en?.landscape?.youtubeId
         : (manifest.exports as any)?.landscape?.youtubeId);
+    let currentLandscapePlaylistUrl: string | undefined;
     const langDirectPopularThumb = path.join(storyDir, `exports/${lang}/thumbnail-popular.png`);
     const langLandscapeThumb = existsSync(langDirectPopularThumb)
       ? langDirectPopularThumb
@@ -1241,17 +1272,24 @@ async function main() {
     const seoLicense = manifest.source?.license || mAny.license;
     const seoPublisher = manifest.source?.repository || mAny.publisher;
 
+    const seoHook = (manifest as any).thumbnailConfig?.[lang]?.hook;
+    const altLang: "id" | "en" = lang === "en" ? "id" : "en";
+    const altSeoHook = (manifest as any).thumbnailConfig?.[altLang]?.hook;
+    const seoMoralHeadline = extractStoryMoral(manifest, lang);
+    const seoMoralDesc = extractStoryMoralDescription(manifest, lang);
+
     // High-CTR, High-Intent SEO Metadata
     const seoLandscape = generateSeoMetadata({
       bookSlug,
       title: manifest.title,
       originalTitle: manifest.originalTitle,
+      hook: seoHook,
       lang,
       format: "landscape",
       author: seoAuthor,
       illustrator: seoIllustrator,
-      moralHeadline: extractStoryMoral(manifest, lang),
-      moralDescription: extractStoryMoralDescription(manifest, lang),
+      moralHeadline: seoMoralHeadline,
+      moralDescription: seoMoralDesc,
       chapters,
       license: seoLicense,
       publisher: seoPublisher,
@@ -1261,12 +1299,13 @@ async function main() {
       bookSlug,
       title: manifest.title,
       originalTitle: manifest.originalTitle,
+      hook: seoHook,
       lang,
       format: "vertical",
       author: seoAuthor,
       illustrator: seoIllustrator,
-      moralHeadline: extractStoryMoral(manifest, lang),
-      moralDescription: extractStoryMoralDescription(manifest, lang),
+      moralHeadline: seoMoralHeadline,
+      moralDescription: seoMoralDesc,
       license: seoLicense,
       publisher: seoPublisher,
     });
@@ -1276,12 +1315,12 @@ async function main() {
     let landscapeDesc: string = kitMeta?.landscapeDesc || seoLandscape.description;
     let shortsTitle: string = sanitizeTitle(kitMeta?.shortsTitle || seoVertical.title);
     let shortsDesc: string = kitMeta?.shortsDesc || seoVertical.description;
-    const altLang: "id" | "en" = lang === "en" ? "id" : "en";
     const altChapters = generateChapters(manifest.scenes, altLang);
     const landscapeLocalizations = buildYoutubeLocalizations({
       bookSlug,
       title: manifest.title,
       originalTitle: manifest.originalTitle,
+      hook: altSeoHook,
       lang,
       format: "landscape",
       author: seoAuthor,
@@ -1296,6 +1335,7 @@ async function main() {
       bookSlug,
       title: manifest.title,
       originalTitle: manifest.originalTitle,
+      hook: altSeoHook,
       lang,
       format: "vertical",
       author: seoAuthor,
@@ -1507,12 +1547,30 @@ async function main() {
             console.warn(`   ⚠️ Cloudflare D1 sync warning: ${d1Err.message}`);
           }
 
-          await ensureYoutubePlaylistAndAddVideo(youtube, {
+          const landscapePlaylistUrl = await ensureYoutubePlaylistAndAddVideo(youtube, {
             videoId: targetVideoId,
             lang,
             format: "landscape",
             isEduMotion: (manifest as any).pipelineTrack === "edu-motion",
           });
+          if (landscapePlaylistUrl) {
+            currentLandscapePlaylistUrl = landscapePlaylistUrl;
+          }
+
+          if (!remoteCheck.exists || isForceReplace) {
+            await postYoutubeFirstComment(
+              youtube,
+              targetVideoId,
+              buildEngagementComment({
+                title: displayTitle,
+                lang,
+                platform: "youtube",
+                format: "landscape",
+                moralHeadline: seoMoralHeadline,
+                playlistUrl: landscapePlaylistUrl,
+              })
+            );
+          }
 
           if (autoCleanup && existsSync(landscapeVideo)) {
             await fs.unlink(landscapeVideo);
@@ -1527,13 +1585,31 @@ async function main() {
       currentLandscapeId ||
       (manifest as any).publications?.youtube?.[lang]?.landscape?.id ||
       (manifest.exports as any)?.[lang]?.landscape?.youtubeId;
-    if (knownLandscapeId) {
-      const fullEpisodeUrl = `https://youtu.be/${knownLandscapeId}`;
-      const funnelBanner =
-        lang === "en"
-          ? `▶️ WATCH FULL STORY (16:9 HD): ${fullEpisodeUrl}`
-          : `▶️ TONTON VERSI LENGKAP (16:9 HD): ${fullEpisodeUrl}`;
-      if (!shortsDesc.includes(knownLandscapeId)) {
+    const knownPlaylistUrl: string | undefined = currentLandscapePlaylistUrl;
+    if (knownLandscapeId || knownPlaylistUrl) {
+      const fullEpisodeUrl = knownLandscapeId ? `https://youtu.be/${knownLandscapeId}` : undefined;
+      if (!kitMeta?.shortsDesc) {
+        shortsDesc = generateSeoMetadata({
+          bookSlug,
+          title: manifest.title,
+          originalTitle: manifest.originalTitle,
+          hook: seoHook,
+          lang,
+          format: "vertical",
+          author: seoAuthor,
+          illustrator: seoIllustrator,
+          moralHeadline: seoMoralHeadline,
+          moralDescription: seoMoralDesc,
+          license: seoLicense,
+          publisher: seoPublisher,
+          fullEpisodeUrl,
+          playlistUrl: knownPlaylistUrl,
+        }).description;
+      } else if (fullEpisodeUrl && !shortsDesc.includes(knownLandscapeId!)) {
+        const funnelBanner =
+          lang === "en"
+            ? `▶️ WATCH FULL STORY (16:9 HD): ${fullEpisodeUrl}`
+            : `▶️ TONTON VERSI LENGKAP (16:9 HD): ${fullEpisodeUrl}`;
         shortsDesc = `${funnelBanner}\n\n${shortsDesc}`;
       }
     }
@@ -1738,12 +1814,28 @@ async function main() {
           title: shortsTitle,
           status: "published",
         };
-        await ensureYoutubePlaylistAndAddVideo(youtube, {
+        const shortsPlaylistUrl = await ensureYoutubePlaylistAndAddVideo(youtube, {
           videoId: targetShortsId,
           lang,
           format: "vertical",
           isEduMotion: (manifest as any).pipelineTrack === "edu-motion",
         });
+
+        if (!remoteShortsCheck.exists || isForceReplace) {
+          await postYoutubeFirstComment(
+            youtube,
+            targetShortsId,
+            buildEngagementComment({
+              title: displayTitle,
+              lang,
+              platform: "youtube",
+              format: "vertical",
+              moralHeadline: seoMoralHeadline,
+              fullEpisodeUrl: knownLandscapeId ? `https://youtu.be/${knownLandscapeId}` : undefined,
+              playlistUrl: knownPlaylistUrl || shortsPlaylistUrl,
+            })
+          );
+        }
 
         await fs.writeFile(manifestPath, JSON.stringify(manifest, null, 2));
 

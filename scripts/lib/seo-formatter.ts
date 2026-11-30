@@ -18,13 +18,14 @@ export interface SeoMetadataOptions {
   bookSlug: string;
   title: string;
   originalTitle?: string;
+  hook?: string;
   lang: "id" | "en";
   format: "landscape" | "vertical";
   author?: string;
   illustrator?: string;
   moralHeadline?: string;
   moralDescription?: string;
-  chapters?: string; // Timestamps list
+  chapters?: string;
   license?: string;
   publisher?: string;
   portalUrl?: string;
@@ -159,28 +160,63 @@ export function extractStoryMoralDescription(story: any, lang: "id" | "en"): str
   }
 }
 
+function normalizeHookForTitle(rawHook: string | undefined, displayTitle: string, maxLen = 34): string {
+  if (!rawHook) return "";
+  const cleaned = rawHook
+    .replace(/[\r\n]+/g, " ")
+    .replace(/^["'“”]+|["'“”]+$/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned || cleaned.length > maxLen) return "";
+  const normHook = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const normTitle = displayTitle.toLowerCase().replace(/[^a-z0-9]/g, "");
+  if (!normHook || normTitle.includes(normHook) || normHook.includes(normTitle)) return "";
+  return cleaned;
+}
+
 /**
- * Builds high-intent, search-optimized title, description, and tags for YouTube & Meta.
+ * Builds hook-first, search-optimized title, description, and tags for YouTube & Meta.
  */
 export function generateSeoMetadata(options: SeoMetadataOptions): SeoMetadataResult {
   const isEn = options.lang === "en";
   const isVertical = options.format === "vertical";
   const displayTitle = isEn ? options.originalTitle || options.title : options.title;
+  const cleanTitle = displayTitle.replace(/[!?.]+$/, "").trim();
+  const shortHook = normalizeHookForTitle(options.hook, cleanTitle, isVertical ? 28 : 34);
 
-  // 1. High-Search-Intent Title Construction (Target <= 95 chars)
+  // Story title & curiosity hook lead the first 40 mobile characters for higher CTR
   let title = "";
   if (isVertical) {
     if (isEn) {
-      title = sanitizeTitle(`Bedtime Story: ${displayTitle}! 📖✨ #Shorts #KidsStories`, 95);
+      title = sanitizeTitle(
+        shortHook
+          ? `${cleanTitle}! ${shortHook} 📖 #Shorts #KidsStories`
+          : `${cleanTitle}! 📖✨ Bedtime Story #Shorts #KidsStories`,
+        95
+      );
     } else {
-      title = sanitizeTitle(`Dongeng Anak Sebelum Tidur: ${displayTitle}! 🌙📖 #Shorts #DongengAnak`, 95);
+      title = sanitizeTitle(
+        shortHook
+          ? `${cleanTitle}! ${shortHook} 🌙 #Shorts #DongengAnak`
+          : `${cleanTitle}! 🌙 Dongeng Anak #Shorts #DongengAnak`,
+        95
+      );
     }
   } else {
-    // Landscape 16:9 Long-form
     if (isEn) {
-      title = sanitizeTitle(`Bedtime Story: ${displayTitle} | Animated Read-Aloud Picture Book 🌙✨`, 95);
+      title = sanitizeTitle(
+        shortHook
+          ? `${cleanTitle}! ${shortHook} | Bedtime Story for Kids 🌙`
+          : `${cleanTitle}! 🌙 Animated Bedtime Story for Kids`,
+        95
+      );
     } else {
-      title = sanitizeTitle(`Dongeng Anak Sebelum Tidur: ${displayTitle} | Cerita Bergambar Penuh Pesan Moral 🌙✨`, 95);
+      title = sanitizeTitle(
+        shortHook
+          ? `${cleanTitle}! ${shortHook} | Dongeng Anak Sebelum Tidur 🌙`
+          : `${cleanTitle}! 🌙 Dongeng Anak Sebelum Tidur Bergambar`,
+        95
+      );
     }
   }
 
@@ -295,7 +331,7 @@ export function generateSeoMetadata(options: SeoMetadataOptions): SeoMetadataRes
     descLines.push(`• Lisensi: ${license}`);
     descLines.push(`• Penerbit / Sumber: ${publisher}`);
     descLines.push(``);
-    descLines.push(`Terima kasih kepada StoryWeaver dan Pratham Books atas penyediaan buku cerita anak dengan lisensi terbuka Creative Commons untuk pendidikan literasi anak-anak.`);
+    descLines.push(`Terima kasih kepada ${publisher} atas penyediaan buku cerita anak edukatif berlisensi terbuka untuk mendukung literasi anak-anak Indonesia.`);
     descLines.push(``);
     descLines.push(`#DongengAnak #CeritaAnak #DongengSebelumTidur #CeritaBergambar #AnimasiAnak #KartunAnakIndonesia #ZaynStorybook #CeritaPengantarTidur #DongengAnakIndonesia${isVertical ? " #Shorts" : ""}`);
   }
@@ -486,11 +522,99 @@ export function buildSocialEngagementCta(
   }
   if (surface === "watch" || surface === "compilation") {
     return isEn
-      ? `🔖 SAVE this story for tonight's family watch list!\n➕ FOLLOW our @ZaynStorybook Facebook Page & SHARE with fellow parents for nightly storytime!\n💬 Which moment made your child smile or wonder most? Tell us in the comments!\n📺 Watch full episodes on Facebook Watch & YouTube @zayn.storybook.`
-      : `🔖 SIMPAN video ini ke daftar tonton malam keluarga!\n➕ FOLLOW halaman @ZaynStorybook & BAGIKAN ke Ayah Bunda lain agar tiap malam ada dongeng baru!\n💬 Setelah menonton, bagian mana yang paling disukai si kecil? Tulis di komentar!\n📺 Tonton maraton 16:9 lengkap di Facebook Watch & YouTube @zayn.storybook.`;
+      ? `🔖 SAVE this story for tonight's family watch list!\n➕ FOLLOW @ZaynStorybook & SHARE with fellow parents for nightly storytime!\n💬 Which moment made your child smile or wonder most? Tell us in the comments!`
+      : `🔖 SIMPAN video ini ke daftar tonton malam keluarga!\n➕ FOLLOW halaman @ZaynStorybook & BAGIKAN ke Ayah Bunda lain agar tiap malam ada dongeng baru!\n💬 Setelah menonton, bagian mana yang paling disukai si kecil? Tulis di komentar!`;
   }
   return isEn
     ? `🔖 SAVE this post for tonight's bedtime routine!\n➕ FOLLOW @zayn.storybook for daily bilingual storybooks & family tales.\n💬 Which lesson are you excited to discuss with your child? Share in the comments!`
     : `🔖 SIMPAN (Save) postingan ini agar mudah diputar saat mendongeng malam nanti!\n➕ FOLLOW @zayn.storybook untuk update dongeng & animasi anak setiap hari.\n💬 Nilai baik apa nih yang paling ingin Ayah Bunda bahas bersama si kecil? Tulis di komentar!`;
+}
+
+export function buildFocusedSocialHashtags(
+  lang: "id" | "en",
+  platform: "facebook" | "instagram",
+  format: "landscape" | "vertical"
+): string {
+  if (lang === "en") {
+    if (platform === "instagram") {
+      return "#BedtimeStories #KidsStories #ReadAloud #Storytime #ParentingTips #ZaynStorybook";
+    }
+    return format === "landscape"
+      ? "#BedtimeStories #KidsStories #ReadAloud #AnimatedStorybook #KidsEducation #ZaynStorybook"
+      : "#BedtimeStories #KidsStories #Storytime #ChildrensBooks #ParentingTips #ZaynStorybook";
+  }
+  if (platform === "instagram") {
+    return "#DongengAnak #CeritaSebelumTidur #ParentingIndonesia #BukuCeritaAnak #AnimasiAnak #ZaynStorybook";
+  }
+  return format === "landscape"
+    ? "#DongengAnak #CeritaAnak #DongengSebelumTidur #CeritaBergambar #EdukasiAnak #ZaynStorybook"
+    : "#DongengAnak #CeritaAnak #DongengSebelumTidur #ParentingIndonesia #AnimasiAnak #ZaynStorybook";
+}
+
+export function buildEngagementComment(options: {
+  title: string;
+  lang: "id" | "en";
+  platform: "youtube" | "facebook" | "instagram";
+  format?: "landscape" | "vertical";
+  moralHeadline?: string;
+  fullEpisodeUrl?: string;
+  playlistUrl?: string;
+}): string {
+  const isEn = options.lang === "en";
+  const cleanTitle = options.title.replace(/[!?.]+$/, "").trim();
+  const moralHint = options.moralHeadline ? options.moralHeadline.trim() : "";
+
+  if (options.platform === "youtube") {
+    const lines: string[] = [];
+    if (isEn) {
+      lines.push(
+        `💬 Parents & kids! Which part of "${cleanTitle}" made your little one smile the most? Drop a comment & tap ❤️ Like!`
+      );
+      if (moralHint) lines.push(`✨ Tonight's moral: "${moralHint}"`);
+      if (options.format === "vertical" && options.fullEpisodeUrl) {
+        lines.push(`▶️ Watch the FULL 16:9 HD episode here: ${options.fullEpisodeUrl}`);
+      }
+      if (options.playlistUrl) {
+        lines.push(`📚 Binge our Bedtime Story Playlist: ${options.playlistUrl}`);
+      }
+      lines.push(`🔔 Subscribe for free daily stories: https://youtube.com/@zayn.storybook?sub_confirmation=1`);
+    } else {
+      lines.push(
+        `💬 Ayah, Bunda & adik-adik! Bagian mana dari cerita "${cleanTitle}" yang paling disukai si kecil? Tulis di komentar & klik 👍 Like ya!`
+      );
+      if (moralHint) lines.push(`✨ Pesan moral malam ini: "${moralHint}"`);
+      if (options.format === "vertical" && options.fullEpisodeUrl) {
+        lines.push(`▶️ Tonton versi LENGKAP 16:9 HD di sini: ${options.fullEpisodeUrl}`);
+      }
+      if (options.playlistUrl) {
+        lines.push(`📚 Putar Maraton Dongeng Sebelum Tidur: ${options.playlistUrl}`);
+      }
+      lines.push(`🔔 Subscribe gratis untuk dongeng baru setiap hari: https://youtube.com/@zayn.storybook?sub_confirmation=1`);
+    }
+    return lines.join("\n");
+  }
+
+  if (options.platform === "facebook") {
+    // Keep Facebook comments native (no off-platform URLs that trigger Meta reach suppression)
+    return isEn
+      ? [
+          `💬 Parents! Which moment in "${cleanTitle}" did your little one enjoy most? Reply below & tap ❤️ Like!`,
+          moralHint ? `✨ Moral takeaway: "${moralHint}"` : "",
+          `➕ Tap FOLLOW on @ZaynStorybook so tonight's bedtime story appears right in your feed!`,
+        ]
+          .filter(Boolean)
+          .join("\n")
+      : [
+          `💬 Ayah & Bunda! Bagian mana dari dongeng "${cleanTitle}" yang paling bikin si kecil senang? Ceritakan di komentar & klik ❤️ Suka ya!`,
+          moralHint ? `✨ Pesan baik malam ini: "${moralHint}"` : "",
+          `➕ Klik FOLLOW / IKUTI halaman @ZaynStorybook agar dongeng sebelum tidur terbaru langsung muncul tiap malam!`,
+        ]
+          .filter(Boolean)
+          .join("\n");
+  }
+
+  return isEn
+    ? `💬 Which part of "${cleanTitle}" made your little one giggle? Tell us below & 🔖 Save for bedtime tonight! ➕ Follow @zayn.storybook for daily kids stories.`
+    : `💬 Bagian mana dari "${cleanTitle}" yang paling disukai si kecil? Tulis di komentar & 🔖 Simpan buat dongeng nanti malam ya! ➕ Follow @zayn.storybook untuk cerita anak setiap hari.`;
 }
 
