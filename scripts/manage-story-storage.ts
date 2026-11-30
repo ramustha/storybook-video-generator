@@ -1024,6 +1024,81 @@ export async function listDraftMotionSpecs(): Promise<string[]> {
   return drafts;
 }
 
+const ANALYTICS_STATS_R2_KEY = "analytics/stats-data.json";
+
+export async function pushAnalyticsStats(options: { dryRun?: boolean } = {}): Promise<void> {
+  const localStatsPath = path.resolve("./docs/stats-data.json");
+  if (!existsSync(localStatsPath)) {
+    throw new Error(`Analytics stats file not found at ${localStatsPath}`);
+  }
+  const raw = await fs.readFile(localStatsPath, "utf-8");
+  JSON.parse(raw);
+
+  const r2 = await loadR2Config();
+  if (options.dryRun) {
+    console.log(`[DRY-RUN] Would upload docs/stats-data.json -> r2://${r2.bucketName}/${ANALYTICS_STATS_R2_KEY}`);
+    return;
+  }
+
+  const s3 = getS3Client(r2);
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: r2.bucketName,
+      Key: ANALYTICS_STATS_R2_KEY,
+      Body: Buffer.from(raw, "utf-8"),
+      ContentType: "application/json",
+    })
+  );
+  console.log(`✅ Uploaded live analytics snapshot to r2://${r2.bucketName}/${ANALYTICS_STATS_R2_KEY}`);
+}
+
+export async function pullAnalyticsStats(options: { dryRun?: boolean } = {}): Promise<boolean> {
+  const localStatsPath = path.resolve("./docs/stats-data.json");
+  const r2 = await loadR2Config();
+  const s3 = getS3Client(r2);
+
+  try {
+    const res = await s3.send(
+      new GetObjectCommand({
+        Bucket: r2.bucketName,
+        Key: ANALYTICS_STATS_R2_KEY,
+      })
+    );
+    if (!res.Body) return false;
+    const chunks: Buffer[] = [];
+    for await (const chunk of res.Body as any) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    const remoteRaw = Buffer.concat(chunks).toString("utf-8");
+    const remoteParsed = JSON.parse(remoteRaw);
+
+    if (existsSync(localStatsPath)) {
+      try {
+        const localParsed = JSON.parse(await fs.readFile(localStatsPath, "utf-8"));
+        const remoteTs = new Date(remoteParsed.recordedAt || 0).getTime();
+        const localTs = new Date(localParsed.recordedAt || 0).getTime();
+        if (localTs > remoteTs) {
+          console.log(`⏭️ Local docs/stats-data.json (${localParsed.recordedAt}) is newer than R2; keeping local.`);
+          return false;
+        }
+      } catch {}
+    }
+
+    if (options.dryRun) {
+      console.log(`[DRY-RUN] Would restore docs/stats-data.json (${remoteParsed.recordedAt}) from R2.`);
+      return true;
+    }
+
+    await fs.mkdir(path.dirname(localStatsPath), { recursive: true });
+    await fs.writeFile(localStatsPath, remoteRaw, "utf-8");
+    console.log(`✅ Synced live analytics snapshot (${remoteParsed.recordedAt}) from R2 to docs/stats-data.json.`);
+    return true;
+  } catch (err: any) {
+    console.warn(`⚠️ R2 analytics stats pull skipped (non-fatal): ${err?.message || err}`);
+    return false;
+  }
+}
+
 /**
  * Pushes all local stories to R2.
  */
@@ -1165,6 +1240,14 @@ async function main() {
     }
     case "draft-list": {
       await listDraftMotionSpecs();
+      break;
+    }
+    case "stats-push": {
+      await pushAnalyticsStats({ dryRun });
+      break;
+    }
+    case "stats-pull": {
+      await pullAnalyticsStats({ dryRun });
       break;
     }
     default: {

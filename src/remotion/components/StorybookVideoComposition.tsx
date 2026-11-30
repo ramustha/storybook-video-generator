@@ -5,6 +5,7 @@ import { MoralScene } from "./MoralScene";
 import { OutroScene } from "./OutroScene";
 import { StoryScene } from "./StoryScene";
 import { WordTiming } from "./KineticSubtitles";
+import { EngagementOverlay } from "./EngagementOverlay";
 
 interface StorybookVideoCompositionProps {
   book: any;
@@ -25,6 +26,7 @@ export const StorybookVideoComposition: React.FC<StorybookVideoCompositionProps>
   // Pre-calculate timeline frame boundaries for smooth dynamic audio ducking
   let runningFrame = 0;
   let coverEndFrame = 0;
+  let moralStartFrame = 0;
   let outroStartFrame = 0;
 
   const sceneTimeline = book.scenes.map((scene: any) => {
@@ -35,6 +37,9 @@ export const StorybookVideoComposition: React.FC<StorybookVideoCompositionProps>
 
     if (scene.type === "cover") {
       coverEndFrame = end;
+    }
+    if (scene.type === "moral" && moralStartFrame === 0) {
+      moralStartFrame = start;
     }
     if (scene.type === "outro" && outroStartFrame === 0) {
       outroStartFrame = start;
@@ -179,6 +184,15 @@ export const StorybookVideoComposition: React.FC<StorybookVideoCompositionProps>
           </Sequence>
         );
       })}
+
+      <EngagementOverlay
+        book={book}
+        isVertical={isVertical}
+        coverEndFrame={coverEndFrame}
+        moralStartFrame={moralStartFrame}
+        outroStartFrame={outroStartFrame}
+        totalFrames={totalFrames}
+      />
 
       {/* Subtle Persistent Channel Watermark (Safely below top 200px UI bar in Portrait) */}
       <div

@@ -153,6 +153,7 @@ jobs:
           echo "🛡️ Running pre-render buffer for H+1..H+3..."
           npx tsx scripts/buffer-prerender.ts --days 3
           echo "🌐 Rebuilding & deploying updated portal..."
+          npx tsx scripts/manage-story-storage.ts stats-pull || true
           npm run docs:portal || true
           npx --yes wrangler pages deploy docs --project-name storybook-catalog --branch main --commit-dirty=true || true
 
