@@ -1,0 +1,47 @@
+src/remotion/components/StorybookVideoComposition.tsx
+  6bcdcc9d34e6dd81 8,29,41-43,188-195
+.github/workflows/daily-story-ingest.yml
+  6bcdcc9d34e6dd81 156
+scripts/test-growth-optimizations.ts
+  6bcdcc9d34e6dd81 1-126
+scripts/upload-meta.ts
+  6bcdcc9d34e6dd81 9-10,12,195,197-201,228,232,237,240,245,434-435,541-560,707-730,979,1087-1089,1092,1198,1229,1234-1235,1281,1303,1308-1309
+.github/workflows/buffer-prerender.yml
+  6bcdcc9d34e6dd81 109
+scripts/refresh-youtube-seo.ts
+  6bcdcc9d34e6dd81 12,54,115-135,180-196,201,211-212,230,281-315
+src/motion/compile-edu-motion.ts
+  6bcdcc9d34e6dd81 866-894,925-931,1316-1322
+.github/workflows/daily-broadcast.yml
+  6bcdcc9d34e6dd81 332
+scripts/lib/seo-formatter.ts
+  6bcdcc9d34e6dd81 21,28,163-176,178,184-185,187,191-196,198-203,207-212,214-219,334,525-526,533-618
+scripts/manage-story-storage.ts
+  6bcdcc9d34e6dd81 1027-1101,1245-1250
+.github/workflows/weekly-analytics.yml
+  6bcdcc9d34e6dd81 51-54,98-111,153-156,158
+scripts/upload-youtube.ts
+  6bcdcc9d34e6dd81 17,554-582,1241,1275-1279,1286,1291-1292,1302,1307-1308,1323,1338,1550,1556-1573,1588-1612,1817,1824-1838
+src/remotion/components/EngagementOverlay.tsx
+  6bcdcc9d34e6dd81 1-228
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "6d2c7b2122b46a16c461aa719dff99d2bc50f53f",
+  "prompts": {
+    "6bcdcc9d34e6dd81": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "e0a569cb-5526-4ef0-86ee-937e120adf4e",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 920,
+      "total_deletions": 56,
+      "accepted_lines": 919,
+      "overriden_lines": 0
+    }
+  }
+}
