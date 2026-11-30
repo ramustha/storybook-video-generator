@@ -1,0 +1,25 @@
+scripts/reauth-youtube.ts
+  6bcdcc9d34e6dd81 15
+scripts/upload-youtube.ts
+  6bcdcc9d34e6dd81 25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "75539ff44fa2621bac4ef53b5932a606e0f881ef",
+  "prompts": {
+    "6bcdcc9d34e6dd81": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "e0a569cb-5526-4ef0-86ee-937e120adf4e",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 2,
+      "total_deletions": 0,
+      "accepted_lines": 2,
+      "overriden_lines": 0
+    }
+  }
+}
