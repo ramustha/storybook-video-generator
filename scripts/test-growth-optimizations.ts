@@ -5,7 +5,11 @@ import {
   generateSeoMetadata,
 } from "./lib/seo-formatter";
 import { buildCaption } from "./upload-meta";
-import { computeEngagementCueWindows } from "../src/remotion/components/EngagementOverlay";
+import {
+  computeEngagementCueWindows,
+  resolveEngagementCtaCopy,
+} from "../src/remotion/components/EngagementOverlay";
+import { resolveSceneCameraMotion } from "../src/remotion/components/StoryScene";
 
 function runTests() {
   // 1. Hook-first CTR titles place story title at the front (not buried after generic prefix)
@@ -120,7 +124,20 @@ function runTests() {
   assert.strictEqual(landPlan.hookBanner, null, "Landscape 16:9 should not show vertical Shorts hook banner");
   assert(landPlan.midCta !== null && landPlan.moralCta !== null, "Landscape 16:9 must schedule mid & moral CTAs");
 
-  console.log("✅ All 6 Growth Optimization & Engagement Funnel tests passed!");
+  // 7. Engagement CTA copy handles BCP-47 language tags (e.g. "en-US" from render-book.ts)
+  const enUsCopy = resolveEngagementCtaCopy("en-US");
+  assert(enUsCopy.subtitle.includes("New stories daily"), `Expected English CTA subtitle for en-US, got: ${enUsCopy.subtitle}`);
+  const idCopy = resolveEngagementCtaCopy("id-ID");
+  assert(idCopy.subtitle.includes("Dongeng baru tiap hari"), `Expected Indonesian CTA subtitle for id-ID, got: ${idCopy.subtitle}`);
+
+  // 8. Remotion 2.0 camera choreography cycles alternating motions and honors explicit overrides
+  assert.deepStrictEqual(
+    [1, 2, 3, 4, 5, 6].map((idx) => resolveSceneCameraMotion(idx, "slow_zoom_in")),
+    ["zoom_in", "pan_right", "zoom_out", "pan_left", "diagonal_drift", "zoom_in"]
+  );
+  assert.strictEqual(resolveSceneCameraMotion(2, "tilt_up"), "tilt_up", "Explicit non-default motion must be preserved");
+
+  console.log("✅ All 8 Growth Optimization & Remotion 2.0 tests passed!");
 }
 
 runTests();

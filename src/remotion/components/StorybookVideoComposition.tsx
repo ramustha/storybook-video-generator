@@ -1,5 +1,5 @@
 import React from "react";
-import { Audio, interpolate, Sequence, staticFile, useVideoConfig } from "remotion";
+import { Audio, interpolate, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { CoverScene } from "./CoverScene";
 import { MoralScene } from "./MoralScene";
 import { OutroScene } from "./OutroScene";
@@ -19,6 +19,7 @@ export const StorybookVideoComposition: React.FC<StorybookVideoCompositionProps>
   wordsMap = {},
 }) => {
   const { fps } = useVideoConfig();
+  const currentFrame = useCurrentFrame();
   const isVertical = orientation === "vertical";
 
   if (!book || !book.scenes) return null;
@@ -58,6 +59,7 @@ export const StorybookVideoComposition: React.FC<StorybookVideoCompositionProps>
   if (outroStartFrame === 0) {
     outroStartFrame = totalFrames;
   }
+  const progressPct = Math.min(100, Math.max(0, (currentFrame / Math.max(1, totalFrames)) * 100));
 
   // Continuous Background Music (BGM)
   const bgMusicPath = book.audio?.bgMusicPath || book.bgMusicPath;
@@ -193,6 +195,31 @@ export const StorybookVideoComposition: React.FC<StorybookVideoCompositionProps>
         outroStartFrame={outroStartFrame}
         totalFrames={totalFrames}
       />
+
+      {/* Sleek Story Progress Bar (boosts watch-to-completion on Shorts & 16:9) */}
+      <div
+        style={{
+          position: "absolute",
+          left: isVertical ? 48 : 0,
+          right: isVertical ? 148 : 0,
+          bottom: isVertical ? 336 : 0,
+          height: isVertical ? 7 : 8,
+          borderRadius: isVertical ? 999 : 0,
+          backgroundColor: "rgba(255, 255, 255, 0.16)",
+          overflow: "hidden",
+          zIndex: 92,
+          pointerEvents: "none",
+        }}
+      >
+        <div
+          style={{
+            width: `${progressPct.toFixed(2)}%`,
+            height: "100%",
+            background: "linear-gradient(90deg, #38BDF8 0%, #FACC15 65%, #FB923C 100%)",
+            boxShadow: "0 0 12px rgba(250, 204, 21, 0.7)",
+          }}
+        />
+      </div>
 
       {/* Subtle Persistent Channel Watermark (Safely below top 200px UI bar in Portrait) */}
       <div

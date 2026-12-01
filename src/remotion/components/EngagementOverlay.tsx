@@ -53,6 +53,14 @@ export function computeEngagementCueWindows(input: {
   return { hookBanner, midCta, moralCta };
 }
 
+export function resolveEngagementCtaCopy(language?: string): { title: string; subtitle: string } {
+  const isEn = Boolean(language?.toLowerCase().startsWith("en"));
+  return {
+    title: "Like & Subscribe!",
+    subtitle: isEn ? "@ZaynStorybook • New stories daily" : "@ZaynStorybook • Dongeng baru tiap hari",
+  };
+}
+
 interface EngagementOverlayProps {
   book: any;
   isVertical: boolean;
@@ -72,7 +80,7 @@ export const EngagementOverlay: React.FC<EngagementOverlayProps> = ({
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
-  const isEn = book?.language === "en";
+  const isEn = Boolean(book?.language?.toLowerCase().startsWith("en"));
   const hookText: string =
     (isEn ? book?.thumbnailConfig?.en?.hook : book?.thumbnailConfig?.id?.hook) || "";
 
@@ -123,14 +131,13 @@ export const EngagementOverlay: React.FC<EngagementOverlayProps> = ({
     );
   };
 
-  const ctaTitle = "Like & Subscribe!";
-  const ctaSub = isEn ? "@ZaynStorybook • New stories daily" : "@ZaynStorybook • Dongeng baru tiap hari";
+  const { title: ctaTitle, subtitle: ctaSub } = resolveEngagementCtaCopy(book?.language);
 
   const renderCtaCard = (window: EngagementCueWindow | null) =>
     renderAnimatedPill(
       window,
       {
-        top: isVertical ? 258 : 36,
+        top: isVertical ? 248 : 36,
         left: isVertical ? 40 : 42,
         maxWidth: isVertical ? 760 : 540,
       },
@@ -138,8 +145,8 @@ export const EngagementOverlay: React.FC<EngagementOverlayProps> = ({
         style={{
           display: "inline-flex",
           alignItems: "center",
-          gap: isVertical ? 14 : 12,
-          padding: isVertical ? "12px 22px" : "10px 18px",
+          gap: 12,
+          padding: isVertical ? "9px 18px" : "10px 18px",
           borderRadius: 999,
           background: "rgba(9, 20, 44, 0.88)",
           border: "2.5px solid #FACC15",

@@ -20,6 +20,7 @@ interface KineticSubtitlesProps {
   isVertical: boolean;
   verticalTop?: string;
   verticalBottom?: string;
+  hostDocked?: boolean;
 }
 
 const SPEAKER_ICONS: Record<string, string> = {
@@ -69,6 +70,7 @@ export const KineticSubtitles: React.FC<KineticSubtitlesProps> = ({
   isVertical,
   verticalTop,
   verticalBottom,
+  hostDocked = false,
 }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
@@ -109,17 +111,17 @@ export const KineticSubtitles: React.FC<KineticSubtitlesProps> = ({
     <div
       style={{
         position: "absolute",
-        left: 0,
-        right: 0,
+        left: hostDocked ? (isVertical ? 186 : 226) : 0,
+        right: hostDocked ? (isVertical ? 118 : 72) : 0,
         top: isVertical ? (verticalBottom ? "auto" : verticalTop || "945px") : "auto",
-        bottom: isVertical ? verticalBottom || "auto" : "56px",
+        bottom: isVertical ? verticalBottom || "auto" : "52px",
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
-        padding: isVertical ? "0 104px" : "0 80px",
+        alignItems: hostDocked ? "flex-start" : "center",
+        padding: hostDocked ? "0" : isVertical ? "0 104px" : "0 80px",
         zIndex: 50,
         pointerEvents: "none",
-        gap: isVertical ? "14px" : "12px",
+        gap: isVertical ? "12px" : "10px",
       }}
     >
       <div
@@ -152,16 +154,15 @@ export const KineticSubtitles: React.FC<KineticSubtitlesProps> = ({
           padding: isVertical ? "22px 32px" : "20px 42px",
           display: "flex",
           flexWrap: "wrap",
-          justifyContent: "center",
+          justifyContent: hostDocked ? "flex-start" : "center",
           alignItems: "center",
-          rowGap: isVertical ? "12px" : "12px",
-          columnGap: isVertical ? "14px" : "15px",
+          rowGap: isVertical ? "10px" : "12px",
+          columnGap: isVertical ? "12px" : "14px",
           width: isVertical ? "100%" : "auto",
-          maxWidth: isVertical ? "872px" : "86%",
+          maxWidth: hostDocked ? "100%" : isVertical ? "872px" : "86%",
           boxSizing: "border-box",
           boxShadow: `0 20px 50px rgba(0, 0, 0, 0.85), 0 0 30px ${activeSpeakerColor}22`,
-          transition: "border-color 0.25s ease, box-shadow 0.25s ease",
-          textAlign: "center",
+          textAlign: hostDocked ? "left" : "center",
         }}
       >
         {visibleWords.map((item, idx) => {
