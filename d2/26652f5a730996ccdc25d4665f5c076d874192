@@ -1,0 +1,35 @@
+src/remotion/components/StorybookVideoComposition.tsx
+  698ac31901cd73e0 2,22,62,199-222
+src/remotion/components/StoryHostAvatar.tsx
+  698ac31901cd73e0 1-199
+src/remotion/components/StoryScene.tsx
+  698ac31901cd73e0 2,6,16-30,34-106,108-112,124,128,132-135,138,140,146,156,161-162,165-166,176,185-186,190,197,207,210,212-213,245-246,252-263,269,278,303-304,314,319,324-326,329,332,335-345
+src/remotion/components/EngagementOverlay.tsx
+  698ac31901cd73e0 56-63,83,134,140,148-149
+src/remotion/components/KineticSubtitles.tsx
+  698ac31901cd73e0 23,73,114-115,117,120-121,124,157,159-160,162,165
+src/remotion/components/AtmosphereOverlay.tsx
+  698ac31901cd73e0 4,30-72
+scripts/test-growth-optimizations.ts
+  698ac31901cd73e0 8-12,127-140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "d226652f5a730996ccdc25d4665f5c076d874192",
+  "prompts": {
+    "698ac31901cd73e0": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "a4b65591-83d1-4935-8a2a-296ff3ee5e38",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 473,
+      "total_deletions": 216,
+      "accepted_lines": 472,
+      "overriden_lines": 0
+    }
+  }
+}
