@@ -1,7 +1,7 @@
 import React, { useMemo } from "react";
 import { interpolate, useCurrentFrame, useVideoConfig } from "remotion";
 
-export type WeatherType = "rain" | "snow" | "lightning" | "fireflies" | "leaves" | "none";
+export type WeatherType = "rain" | "snow" | "lightning" | "fireflies" | "leaves" | "storybook-dust" | "none";
 
 interface AtmosphereOverlayProps {
   weather?: WeatherType;
@@ -25,8 +25,51 @@ export const AtmosphereOverlay: React.FC<AtmosphereOverlayProps> = ({
 
   if (weather === "none" || !weather) return null;
 
-  // Particle counts based on intensity
   const countMultiplier = intensity === "light" ? 0.6 : intensity === "heavy" ? 1.5 : 1.0;
+
+  if (weather === "storybook-dust") {
+    const moteCount = Math.round(24 * countMultiplier);
+    const motes = Array.from({ length: moteCount }).map((_, idx) => {
+      const seed = idx + 11;
+      const baseX = seededRandom(seed * 17) * width;
+      const baseY = seededRandom(seed * 23) * height;
+      const speedY = 0.55 + seededRandom(seed * 29) * 0.9;
+      const driftX = Math.sin(frame * 0.03 + seed) * 28;
+      const y = ((baseY - frame * speedY) % height + height) % height;
+      const size = 4 + seededRandom(seed * 31) * 7;
+      const pulse = 0.18 + Math.abs(Math.sin(frame * 0.05 + seed * 1.7)) * 0.42;
+      return { x: baseX + driftX, y, size, pulse };
+    });
+
+    return (
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          pointerEvents: "none",
+          zIndex: 32,
+          overflow: "hidden",
+        }}
+      >
+        {motes.map((m, i) => (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: `${m.x}px`,
+              top: `${m.y}px`,
+              width: `${m.size}px`,
+              height: `${m.size}px`,
+              borderRadius: "50%",
+              backgroundColor: "#FEF08A",
+              opacity: m.pulse,
+              boxShadow: "0 0 12px rgba(254, 240, 138, 0.85)",
+            }}
+          />
+        ))}
+      </div>
+    );
+  }
 
   // ==========================================
   // 1. RAIN EFFECT (HUJAN DERAS / RINTIK)
