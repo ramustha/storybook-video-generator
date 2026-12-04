@@ -1,0 +1,55 @@
+scripts/publish-threads.ts
+  ff6ef516aee2a805 262-272,274,290-294,319,324-329,331-339,345-350,352-364,368-369,708-715,717,719-727
+scripts/test-growth-optimizations.ts
+  ff6ef516aee2a805 13-16,18,144-183,186-189
+.github/workflows/daily-broadcast.yml
+  ff6ef516aee2a805 82,89
+scripts/ci/install-ubuntu-deps.sh
+  ff6ef516aee2a805 12-13,17-18,46-53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "0f1c9d419ea5b17bb35ad65bd4bcbff42226f813",
+  "prompts": {
+    "698ac31901cd73e0": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "a4b65591-83d1-4935-8a2a-296ff3ee5e38",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 473,
+      "total_deletions": 216,
+      "accepted_lines": 472,
+      "overriden_lines": 0
+    },
+    "8dc412b60991b4a0": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "cd4355a8-732b-4d67-af61-b0aa06d9703f",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 72,
+      "total_deletions": 22,
+      "accepted_lines": 72,
+      "overriden_lines": 0
+    },
+    "ff6ef516aee2a805": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "9067c400-5ca4-4313-b2f3-f4f323c95fb8",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 137,
+      "total_deletions": 27,
+      "accepted_lines": 137,
+      "overriden_lines": 0
+    }
+  }
+}
