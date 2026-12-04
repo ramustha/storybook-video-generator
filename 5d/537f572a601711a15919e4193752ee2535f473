@@ -1,0 +1,29 @@
+.github/workflows/daily-broadcast.yml
+  ff6ef516aee2a805 82,89
+scripts/ci/install-ubuntu-deps.sh
+  ff6ef516aee2a805 12-13,17-18,46-53
+scripts/test-growth-optimizations.ts
+  ff6ef516aee2a805 13-16,18,144-183,186-189
+scripts/publish-threads.ts
+  ff6ef516aee2a805 262-272,274,290-294,319,324-329,331-339,345-350,352-364,368-369,708-715,717,719-727
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "5d537f572a601711a15919e4193752ee2535f473",
+  "prompts": {
+    "ff6ef516aee2a805": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "9067c400-5ca4-4313-b2f3-f4f323c95fb8",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 137,
+      "total_deletions": 27,
+      "accepted_lines": 137,
+      "overriden_lines": 0
+    }
+  }
+}
