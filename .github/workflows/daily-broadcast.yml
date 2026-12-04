@@ -79,12 +79,14 @@ jobs:
           cache: 'npm'
 
       - name: 📦 Install System Dependencies (Chromium & FFmpeg)
+        if: ${{ !contains(fromJSON('["announcement","wave2","wave3","motion-before","motion-after"]'), inputs.action) }}
         run: bash scripts/ci/install-ubuntu-deps.sh
 
       - name: 📦 Install NPM Dependencies
         run: npm ci
 
       - name: 🌐 Ensure Remotion Headless Browser
+        if: ${{ !contains(fromJSON('["announcement","wave2","wave3","motion-before","motion-after"]'), inputs.action) }}
         run: npx --yes @remotion/cli browser ensure 2>/dev/null || true
 
       - name: 🔑 Configure Secrets & Credentials

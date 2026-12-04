@@ -9,13 +9,13 @@ APT_OPTS=(-o Acquire::Retries=3 -o Acquire::http::Timeout=20 -o Acquire::https::
 
 for attempt in 1 2 3; do
   if [ "$attempt" -eq 2 ]; then
-    echo "⚠️ Attempt 1 failed — switching apt sources away from azure.archive.ubuntu.com to archive.ubuntu.com..."
-    sudo find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) \
+    echo "⚠️ Attempt 1 failed or stalled — switching apt mirrors away from azure.archive.ubuntu.com to archive.ubuntu.com..."
+    sudo find /etc/apt -type f \( -name '*.list' -o -name '*.sources' -o -name 'apt-mirrors.txt' \) \
       -exec sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' {} + || true
   fi
 
-  if ! sudo apt-get "${APT_OPTS[@]}" update -qq; then
-    echo "⚠️ apt-get update failed on attempt ${attempt}/3"
+  if ! timeout 45s sudo apt-get "${APT_OPTS[@]}" update -qq; then
+    echo "⚠️ apt-get update failed or timed out on attempt ${attempt}/3"
     sleep $((attempt * 5))
     continue
   fi
@@ -43,7 +43,14 @@ for attempt in 1 2 3; do
     PKGS+=("${EXTRA_PKGS[@]}")
   fi
 
-  if sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-install-recommends --fix-missing "${PKGS[@]}"; then
+  # Cap package download separately so slow mirrors fail over without interrupting dpkg unpack
+  if ! timeout 120s sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --download-only --no-install-recommends --fix-missing "${PKGS[@]}"; then
+    echo "⚠️ apt-get download failed or stalled (>120s) on attempt ${attempt}/3"
+    sleep $((attempt * 5))
+    continue
+  fi
+
+  if sudo DEBIAN_FRONTEND=noninteractive apt-get "${APT_OPTS[@]}" install -y --no-download --no-install-recommends "${PKGS[@]}"; then
     echo "✔ System dependencies installed on attempt ${attempt}/3 (audio lib: ${ASOUND_PKG})."
     exit 0
   fi

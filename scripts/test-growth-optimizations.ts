@@ -10,8 +10,12 @@ import {
   resolveEngagementCtaCopy,
 } from "../src/remotion/components/EngagementOverlay";
 import { resolveSceneCameraMotion } from "../src/remotion/components/StoryScene";
+import {
+  isTransientThreadsError,
+  publishThreadsContainer,
+} from "./publish-threads";
 
-function runTests() {
+async function runTests() {
   // 1. Hook-first CTR titles place story title at the front (not buried after generic prefix)
   const ytLandId = generateSeoMetadata({
     bookSlug: "dudung-suka-balap-karung",
@@ -137,7 +141,49 @@ function runTests() {
   );
   assert.strictEqual(resolveSceneCameraMotion(2, "tilt_up"), "tilt_up", "Explicit non-default motion must be preserved");
 
-  console.log("✅ All 8 Growth Optimization & Remotion 2.0 tests passed!");
+  // 9. Threads transient error detection & retry recovery for Code 24 propagation races
+  assert.strictEqual(isTransientThreadsError({ code: 24, message: "The requested resource does not exist" }), true);
+  assert.strictEqual(isTransientThreadsError({ code: 2, message: "Service temporarily unavailable" }), true);
+  assert.strictEqual(isTransientThreadsError({ code: 190, message: "Invalid OAuth access token" }), false);
+
+  let code24Attempts = 0;
+  const recoveredId = await publishThreadsContainer("u1", "c1", "tok", {
+    settleDelayMs: 0,
+    retryDelaysMs: [1, 1, 1],
+    fetchImpl: (async () => {
+      code24Attempts++;
+      if (code24Attempts < 3) {
+        return {
+          json: async () => ({ error: { code: 24, message: "The requested resource does not exist" } }),
+        } as Response;
+      }
+      return { json: async () => ({ id: "th_post_ok" }) } as Response;
+    }) as typeof fetch,
+  });
+  assert.strictEqual(recoveredId, "th_post_ok", "Threads publish must recover after transient Code 24");
+  assert.strictEqual(code24Attempts, 3, "Expected exactly 3 attempts before recovery");
+
+  let permAttempts = 0;
+  let permThrew = false;
+  try {
+    await publishThreadsContainer("u1", "c1", "tok", {
+      settleDelayMs: 0,
+      retryDelaysMs: [1, 1],
+      fetchImpl: (async () => {
+        permAttempts++;
+        return { json: async () => ({ error: { code: 190, message: "Invalid OAuth access token" } }) } as Response;
+      }) as typeof fetch,
+    });
+  } catch {
+    permThrew = true;
+  }
+  assert.strictEqual(permThrew, true, "Permanent Threads error must throw");
+  assert.strictEqual(permAttempts, 1, "Permanent Threads error must not retry");
+
+  console.log("✅ All 9 Growth, Remotion 2.0 & Threads Reliability tests passed!");
 }
 
-runTests();
+runTests().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

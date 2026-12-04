@@ -259,8 +259,19 @@ export async function createThreadsContainer(
   return data.id;
 }
 
+export function isTransientThreadsError(error?: {
+  code?: number;
+  is_transient?: boolean;
+  message?: string;
+}): boolean {
+  if (!error) return false;
+  if (error.is_transient === true) return true;
+  if (error.code === 24 || error.code === 2 || error.code === 1) return true;
+  return /resource does not exist|temporarily unavailable|please try again/i.test(error.message || "");
+}
+
 /**
- * Poll Threads media container status until FINISHED (Step 1.5)
+ * Poll Threads media container status until FINISHED, tolerating transient propagation errors (Step 1.5)
  */
 export async function waitForThreadsContainer(
   containerId: string,
@@ -276,6 +287,11 @@ export async function waitForThreadsContainer(
     const data = await res.json();
 
     if (data.error) {
+      if (isTransientThreadsError(data.error)) {
+        console.log(`   ⏳ Container status still propagating (Code: ${data.error.code})... waiting 5s`);
+        await new Promise((r) => setTimeout(r, pollInterval));
+        continue;
+      }
       throw new Error(`Threads Status Check Error: ${data.error.message}`);
     }
 
@@ -300,29 +316,57 @@ export async function waitForThreadsContainer(
 }
 
 /**
- * Publish Threads container (Step 2)
+ * Publish Threads container with propagation settle and transient retry (Step 2)
  */
 export async function publishThreadsContainer(
   userId: string,
   containerId: string,
-  accessToken: string
+  accessToken: string,
+  options?: {
+    settleDelayMs?: number;
+    retryDelaysMs?: number[];
+    fetchImpl?: typeof fetch;
+  }
 ): Promise<string> {
+  const settleDelayMs = options?.settleDelayMs ?? 2000;
+  const retryDelaysMs = options?.retryDelaysMs ?? [3000, 6000, 12000];
+  const fetchImpl = options?.fetchImpl ?? fetch;
+
+  // Give Meta's container write time to replicate before threads_publish
+  if (settleDelayMs > 0) {
+    await new Promise((r) => setTimeout(r, settleDelayMs));
+  }
+
   const url = `https://graph.threads.net/v1.0/${userId}/threads_publish`;
   const params = new URLSearchParams();
   params.append("creation_id", containerId);
   params.append("access_token", accessToken);
 
-  const res = await fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: params.toString(),
-  });
+  for (let attempt = 0; attempt <= retryDelaysMs.length; attempt++) {
+    const res = await fetchImpl(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: params.toString(),
+    });
 
-  const data = await res.json();
-  if (data.error) {
+    const data = await res.json();
+    if (!data.error) {
+      return data.id;
+    }
+
+    if (attempt < retryDelaysMs.length && isTransientThreadsError(data.error)) {
+      const delayMs = retryDelaysMs[attempt];
+      console.log(
+        `   ⏳ Threads publish transient error (Code: ${data.error.code}, attempt ${attempt + 1}/${retryDelaysMs.length + 1}) — retrying in ${delayMs / 1000}s...`
+      );
+      await new Promise((r) => setTimeout(r, delayMs));
+      continue;
+    }
+
     throw new Error(`Threads Publish Failed: ${data.error.message} (Code: ${data.error.code})`);
   }
-  return data.id;
+
+  throw new Error("Threads Publish Failed: exhausted retries");
 }
 
 /**
@@ -661,16 +705,27 @@ export async function publishThreadsLinkPost(options: {
     return { success: true, dryRun: true };
   }
 
-  const containerId = await createThreadsContainer(config.threadsUserId, config.threadsAccessToken, {
-    mediaType: "TEXT",
-    text: options.text,
-    linkAttachment: options.linkUrl,
-    isMadeWithAi: false,
-  });
+  let postId = "";
+  for (let containerAttempt = 1; containerAttempt <= 2; containerAttempt++) {
+    const containerId = await createThreadsContainer(config.threadsUserId, config.threadsAccessToken, {
+      mediaType: "TEXT",
+      text: options.text,
+      linkAttachment: options.linkUrl,
+      isMadeWithAi: false,
+    });
 
-  await waitForThreadsContainer(containerId, config.threadsAccessToken);
+    await waitForThreadsContainer(containerId, config.threadsAccessToken);
 
-  const postId = await publishThreadsContainer(config.threadsUserId, containerId, config.threadsAccessToken);
+    try {
+      postId = await publishThreadsContainer(config.threadsUserId, containerId, config.threadsAccessToken);
+      break;
+    } catch (err: any) {
+      const canRecreate = containerAttempt < 2 && /Code:\s*(24|2|1)\b|resource does not exist/i.test(err?.message || "");
+      if (!canRecreate) throw err;
+      console.warn(`   ⚠️ Recreating Threads link container after transient publish error: ${err.message}`);
+    }
+  }
+
   const postDetails = await getThreadsPostDetails(postId, config.threadsAccessToken);
   console.log(`🎉 SUCCESS! THREADS LINK CARD POST IS LIVE: ${postDetails.permalink}`);
   return { success: true, postId, permalink: postDetails.permalink };
