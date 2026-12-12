@@ -3,7 +3,18 @@ import {
   buildEngagementComment,
   buildFocusedSocialHashtags,
   generateSeoMetadata,
+  matchesExpectedUploadLanguage,
+  matchesExpectedYoutubeFormat,
+  normalizeHookForTitle,
 } from "./lib/seo-formatter";
+import {
+  buildVerticalTeaserStory,
+  isEligibleForYoutubeShorts,
+} from "./lib/vertical-teaser";
+import {
+  estimateStoryLangDurationSeconds,
+  MAX_CI_AUTO_RENDER_DURATION_SECONDS,
+} from "./buffer-prerender";
 import { buildCaption } from "./upload-meta";
 import {
   computeEngagementCueWindows,
@@ -180,7 +191,114 @@ async function runTests() {
   assert.strictEqual(permThrew, true, "Permanent Threads error must throw");
   assert.strictEqual(permAttempts, 1, "Permanent Threads error must not retry");
 
-  console.log("✅ All 9 Growth, Remotion 2.0 & Threads Reliability tests passed!");
+  // 10. Language- & format-aware dedup prevents morning EN BUDI uploads from blocking evening ID broadcasts
+  assert.strictEqual(
+    matchesExpectedUploadLanguage("Gerubak Takung! 🌙 Animated Bedtime Story for Kids", "id"),
+    false,
+    "English morning YouTube title must NOT false-positive match evening Indonesian upload"
+  );
+  assert.strictEqual(
+    matchesExpectedUploadLanguage(
+      "Kue Lapis Harimau! Tiger's sweet secret is out! SAVE this story #KidsBedtimeStories",
+      "id"
+    ),
+    false,
+    "English Instagram/Facebook caption must NOT false-positive match evening Indonesian upload"
+  );
+  assert.strictEqual(
+    matchesExpectedUploadLanguage("Gerubak Takung! 🌙 Dongeng Anak Sebelum Tidur Bergambar", "id"),
+    true,
+    "Indonesian title must match Indonesian dedup check"
+  );
+  assert.strictEqual(
+    matchesExpectedUploadLanguage("Gerubak Takung! 🌙 Dongeng Anak Sebelum Tidur Bergambar", "en"),
+    false,
+    "Indonesian title must NOT false-positive match English upload"
+  );
+  assert.strictEqual(
+    matchesExpectedYoutubeFormat("Gerubak Takung! 📖✨ Bedtime Story #Shorts #KidsStories", "landscape"),
+    false,
+    "Shorts title must NOT match landscape dedup check"
+  );
+  assert.strictEqual(
+    matchesExpectedYoutubeFormat("Gerubak Takung! 📖✨ Bedtime Story #Shorts #KidsStories", "vertical"),
+    true
+  );
+
+  // 11. Hook normalization preserves 29-48 char hooks and word-trims longer hooks cleanly
+  assert.strictEqual(
+    normalizeHookForTitle("The most exciting palm-frond cart race!", "Gerubak Takung", 42),
+    "The most exciting palm-frond cart race!"
+  );
+  const trimmedHook = normalizeHookForTitle(
+    "HOW DO YOU HELP A SICK FRIEND FROM A SAFE DISTANCE?!",
+    "Jangan Dekat-dekat",
+    42
+  );
+  assert(trimmedHook.endsWith("…") && trimmedHook.length <= 43, `Expected clean word-trimmed hook, got: ${trimmedHook}`);
+
+  // 12. Auto ~60s vertical Cliffhanger Teaser cut for >165s books + <=178s YouTube Shorts gate
+  const shortBook = {
+    title: "Buku Pendek",
+    scenes: [
+      { sceneId: "cover", type: "cover", durationSeconds: 8 },
+      { sceneId: "scene_01", type: "story", durationSeconds: 50 },
+      { sceneId: "scene_02", type: "story", durationSeconds: 50 },
+      { sceneId: "outro", type: "outro", durationSeconds: 10 },
+    ],
+  };
+  const shortRes = buildVerticalTeaserStory(shortBook, "id");
+  assert.strictEqual(shortRes.isTeaser, false, "118s book must remain full-length vertical");
+
+  const longBudiBook = {
+    title: "Aku Ingin Sekolah",
+    scenes: [
+      { sceneId: "cover", type: "cover", durationSeconds: 8 },
+      ...Array.from({ length: 12 }, (_, i) => ({
+        sceneId: `scene_${i + 1}`,
+        type: "story",
+        durationSeconds: 28,
+      })),
+      { sceneId: "moral", type: "moral", durationSeconds: 14 },
+      { sceneId: "outro", type: "outro", durationSeconds: 9 },
+    ],
+  };
+  const teaserRes = buildVerticalTeaserStory(longBudiBook, "id");
+  assert.strictEqual(teaserRes.isTeaser, true, "367s BUDI book must produce a vertical teaser");
+  assert(
+    teaserRes.durationSeconds >= 45 && teaserRes.durationSeconds <= 78,
+    `Expected 45-78s teaser, got ${teaserRes.durationSeconds}s`
+  );
+  assert.strictEqual(isEligibleForYoutubeShorts(teaserRes.durationSeconds), true);
+  assert.strictEqual(isEligibleForYoutubeShorts(190), false, "190s vertical file must be rejected from Shorts");
+
+  const megaChapterBook = {
+    title: "Anak Getuk",
+    scenes: [
+      { sceneId: "cover", type: "cover", durationSeconds: 8.5 },
+      ...Array.from({ length: 66 }, (_, i) => ({
+        sceneId: `scene_${i + 1}`,
+        type: "story",
+        durationSeconds: 80,
+        audio: { id: { durationSeconds: 80 }, en: { durationSeconds: 22 } },
+      })),
+      { sceneId: "outro", type: "outro", durationSeconds: 9.8 },
+    ],
+  };
+  const megaTeaser = buildVerticalTeaserStory(megaChapterBook, "id");
+  assert.strictEqual(megaTeaser.isTeaser, true);
+  assert(
+    megaTeaser.durationSeconds <= 75,
+    `Expected mega chapter book teaser <=75s, got ${megaTeaser.durationSeconds}s`
+  );
+
+  // 13. Marathon duration guard flags 88.5-min ID book while allowing 25-min EN edition
+  const idDur = estimateStoryLangDurationSeconds(megaChapterBook, "id");
+  const enDur = estimateStoryLangDurationSeconds(megaChapterBook, "en");
+  assert(idDur > MAX_CI_AUTO_RENDER_DURATION_SECONDS, `Expected ID marathon >2400s, got ${idDur}`);
+  assert(enDur < MAX_CI_AUTO_RENDER_DURATION_SECONDS, `Expected EN edition <2400s, got ${enDur}`);
+
+  console.log("✅ All 13 Growth, Remotion 2.0, Threads & Teaser-Cut tests passed!");
 }
 
 runTests().catch((err) => {

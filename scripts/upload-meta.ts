@@ -10,6 +10,7 @@ import {
   buildFocusedSocialHashtags,
   buildSocialEngagementCta,
   extractStoryMoral,
+  matchesExpectedUploadLanguage,
 } from "./lib/seo-formatter";
 import {
   checkInstagramPublishAllowed,
@@ -618,13 +619,14 @@ async function uploadThumbnailToFacebook(
 }
 
 /**
- * Verifies if an Instagram Reel video object is currently live and active by querying user's media collection.
+ * Verifies if an Instagram Reel video object for the target language is currently live.
  */
 async function findLiveInstagramMediaByTitle(
   instagramUserId: string,
   title: string,
   accessToken: string,
-  requireVideo: boolean = true
+  requireVideo: boolean = true,
+  expectedLang?: "id" | "en"
 ): Promise<{ id: string; permalink: string } | null> {
   try {
     const res = await fetch(
@@ -642,6 +644,9 @@ async function findLiveInstagramMediaByTitle(
           (typeof item.permalink === "string" && item.permalink.includes("/reel/"));
         if (!isVideo) continue;
       }
+      if (expectedLang && !matchesExpectedUploadLanguage(item.caption || "", expectedLang)) {
+        continue;
+      }
       const caption = (item.caption || "").toLowerCase().replace(/[^a-z0-9]+/g, " ");
       if (caption.includes(target)) {
         return { id: item.id, permalink: item.permalink };
@@ -654,13 +659,14 @@ async function findLiveInstagramMediaByTitle(
 }
 
 /**
- * Verifies if a Facebook video is currently live by querying Page video collection.
+ * Verifies if a Facebook video for the target format and language is currently live.
  */
 async function findLiveFacebookVideoByTitle(
   facebookPageId: string,
   title: string,
   format: "vertical" | "landscape",
-  accessToken: string
+  accessToken: string,
+  expectedLang?: "id" | "en"
 ): Promise<{ id: string; permalink: string } | null> {
   try {
     const res = await fetch(
@@ -671,6 +677,12 @@ async function findLiveFacebookVideoByTitle(
 
     const target = title.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
     for (const item of data.data) {
+      if (
+        expectedLang &&
+        !matchesExpectedUploadLanguage(`${item.title || ""} ${item.description || ""}`, expectedLang)
+      ) {
+        continue;
+      }
       const itemTitle = (item.title || "").toLowerCase().replace(/[^a-z0-9]+/g, " ");
       const itemDesc = (item.description || "").toLowerCase().replace(/[^a-z0-9]+/g, " ");
       if (itemTitle.includes(target) || itemDesc.includes(target)) {
@@ -1115,7 +1127,13 @@ async function main() {
   // 1. Check Instagram live status
   if (options.platform === "instagram" || options.platform === "both") {
     const localIg = story.publications?.instagram?.[options.lang];
-    const liveIg = await findLiveInstagramMediaByTitle(config.instagramUserId, title, config.pageAccessToken);
+    const liveIg = await findLiveInstagramMediaByTitle(
+      config.instagramUserId,
+      title,
+      config.pageAccessToken,
+      true,
+      options.lang
+    );
 
     if (liveIg || localIg?.id) {
       const activeUrl = liveIg?.permalink || localIg?.url || "https://www.instagram.com/reel/";
@@ -1142,7 +1160,8 @@ async function main() {
       config.facebookPageId,
       title,
       options.format as "vertical" | "landscape",
-      config.pageAccessToken
+      config.pageAccessToken,
+      options.lang
     );
 
     if (liveFb || localFb?.id) {
