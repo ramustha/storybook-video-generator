@@ -160,18 +160,51 @@ export function extractStoryMoralDescription(story: any, lang: "id" | "en"): str
   }
 }
 
-function normalizeHookForTitle(rawHook: string | undefined, displayTitle: string, maxLen = 34): string {
+export function matchesExpectedUploadLanguage(
+  candidateText: string,
+  expectedLang: "id" | "en"
+): boolean {
+  const text = (candidateText || "").trim();
+  if (!text) return true;
+  const hasIdMarker =
+    /\b(dongeng anak|cerita anak|sebelum tidur|bergambar|simpan dongeng|tonton versi lengkap|pesan moral)\b|#dongenganak|#ceritaanak/i.test(
+      text
+    );
+  const hasEnMarker =
+    /\b(bedtime story|animated bedtime|story for kids|read-aloud|save this story|watch full story|moral of the story)\b|#kidsstories|#kidsbedtimestories|#childrenbooks/i.test(
+      text
+    );
+  if (expectedLang === "id") {
+    return !(hasEnMarker && !hasIdMarker);
+  }
+  return !(hasIdMarker && !hasEnMarker);
+}
+
+export function matchesExpectedYoutubeFormat(
+  candidateTitle: string,
+  expectedFormat: "landscape" | "vertical"
+): boolean {
+  const isCandidateShort = /#shorts\b/i.test(candidateTitle || "");
+  return expectedFormat === "vertical" ? isCandidateShort : !isCandidateShort;
+}
+
+export function normalizeHookForTitle(rawHook: string | undefined, displayTitle: string, maxLen = 48): string {
   if (!rawHook) return "";
   const cleaned = rawHook
     .replace(/[\r\n]+/g, " ")
     .replace(/^["'“”]+|["'“”]+$/g, "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!cleaned || cleaned.length > maxLen) return "";
+  if (!cleaned) return "";
   const normHook = cleaned.toLowerCase().replace(/[^a-z0-9]/g, "");
   const normTitle = displayTitle.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (!normHook || normTitle.includes(normHook) || normHook.includes(normTitle)) return "";
-  return cleaned;
+  if (cleaned.length <= maxLen) return cleaned;
+  // Trim cleanly at a word boundary instead of discarding hooks over maxLen
+  const sliced = cleaned.slice(0, maxLen).trim();
+  const lastSpace = sliced.lastIndexOf(" ");
+  const trimmed = (lastSpace >= 18 ? sliced.slice(0, lastSpace) : sliced).replace(/[,;:\-–—]+$/, "").trim();
+  return trimmed.length >= 12 ? `${trimmed}…` : "";
 }
 
 /**
@@ -182,7 +215,7 @@ export function generateSeoMetadata(options: SeoMetadataOptions): SeoMetadataRes
   const isVertical = options.format === "vertical";
   const displayTitle = isEn ? options.originalTitle || options.title : options.title;
   const cleanTitle = displayTitle.replace(/[!?.]+$/, "").trim();
-  const shortHook = normalizeHookForTitle(options.hook, cleanTitle, isVertical ? 28 : 34);
+  const shortHook = normalizeHookForTitle(options.hook, cleanTitle, isVertical ? 42 : 48);
 
   // Story title & curiosity hook lead the first 40 mobile characters for higher CTR
   let title = "";

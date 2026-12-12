@@ -1,5 +1,6 @@
 import fs from "fs/promises";
 import { createReadStream, existsSync } from "fs";
+import { execSync } from "child_process";
 import path from "path";
 import http from "http";
 import url from "url";
@@ -15,7 +16,11 @@ import {
   resolveYoutubeLanguageConfig,
   buildYoutubeLocalizations,
   buildEngagementComment,
+  matchesExpectedUploadLanguage,
+  matchesExpectedYoutubeFormat,
 } from "./lib/seo-formatter";
+import { resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
+import { isEligibleForYoutubeShorts } from "./lib/vertical-teaser";
 import { db } from "./lib/db";
 
 const SCOPES = [
@@ -471,10 +476,28 @@ function stripGenericTitlePrefix(title: string): string {
     .trim();
 }
 
+function probeVideoDurationSeconds(filePath: string): number | null {
+  if (!existsSync(filePath)) return null;
+  try {
+    const { ffprobe } = resolveFfmpegBinaries();
+    const out = execSync(
+      `${ffprobe} -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${filePath}" 2>/dev/null`
+    )
+      .toString()
+      .trim();
+    const dur = parseFloat(out);
+    return Number.isFinite(dur) && dur > 0 ? dur : null;
+  } catch {
+    return null;
+  }
+}
+
 async function searchChannelForDuplicate(
   youtube: any,
   searchTitle: string,
-  expectedStoryTitle?: string
+  expectedStoryTitle?: string,
+  expectedLang?: "id" | "en",
+  expectedFormat?: "landscape" | "vertical"
 ): Promise<{ videoId: string; title: string } | null> {
   const coreQuery = stripGenericTitlePrefix(expectedStoryTitle || searchTitle);
   const cleanCore = coreQuery.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -486,11 +509,23 @@ async function searchChannelForDuplicate(
       forMine: true,
       type: ["video"],
       q: coreQuery.slice(0, 48),
-      maxResults: 5,
+      maxResults: 10,
     });
     if (res.data.items && res.data.items.length > 0) {
       for (const item of res.data.items) {
         if (item.id?.videoId && item.snippet?.title) {
+          if (expectedFormat && !matchesExpectedYoutubeFormat(item.snippet.title, expectedFormat)) {
+            continue;
+          }
+          if (
+            expectedLang &&
+            !matchesExpectedUploadLanguage(
+              `${item.snippet.title} ${item.snippet.description || ""}`,
+              expectedLang
+            )
+          ) {
+            continue;
+          }
           const cleanItem = stripGenericTitlePrefix(item.snippet.title)
             .toLowerCase()
             .replace(/[^a-z0-9]/g, "");
@@ -897,12 +932,10 @@ async function main() {
       effectiveFormat = "vertical";
     }
 
-    // Automatically enforce landscape-only for Tier 4 (>180s) when format is "all"
+    // For Tier 4 (>180s), keep format="all" so a <=178s 9:16 teaser Short still uploads alongside 16:9
     if (durationTier === "tier4" && format === "all") {
-      console.log(`\n💡 DURATION POLICY APPLIED: Storybook is >180s (${totalDurationSeconds.toFixed(1)}s).`);
-      console.log(`   YouTube Shorts strictly limits vertical videos to <=180s (anything longer is forced into Long Video section).`);
-      console.log(`   Automatically routing to Landscape-Only (format: "landscape") to prevent channel video duplication.`);
-      effectiveFormat = "landscape";
+      console.log(`\n💡 DURATION POLICY: Storybook is >180s (${totalDurationSeconds.toFixed(1)}s).`);
+      console.log(`   Will upload 16:9 Full Episode + any <=178s 9:16 Teaser Short (skipping >178s vertical files).`);
     }
   }
 
@@ -1371,7 +1404,13 @@ async function main() {
 
         // Fallback search across channel to detect unindexed remote duplicate
         if (!remoteCheck.exists) {
-          const duplicateOnChannel = await searchChannelForDuplicate(youtube, landscapeTitle, displayTitle);
+          const duplicateOnChannel = await searchChannelForDuplicate(
+            youtube,
+            landscapeTitle,
+            displayTitle,
+            lang,
+            "landscape"
+          );
           if (duplicateOnChannel) {
             const verifyStatus = await checkRemoteVideoStatus(youtube, duplicateOnChannel.videoId);
             if (verifyStatus.exists) {
@@ -1624,14 +1663,26 @@ async function main() {
         }, 0)
       : totalDurationSeconds;
 
-    if ((effectiveFormat === "vertical" || effectiveFormat === "all") && langDuration > 180) {
-      console.log(`\n🛑 DURATION POLICY: [${lang.toUpperCase()}] Story duration is ${langDuration.toFixed(1)}s (> 180s).`);
+    const probedVerticalDuration = existsSync(verticalVideo) ? probeVideoDurationSeconds(verticalVideo) : null;
+    const manifestVerticalDuration = Number((manifest.exports as any)?.[lang]?.vertical?.durationSeconds || 0);
+    const effectiveVerticalDuration =
+      probedVerticalDuration || (manifestVerticalDuration > 0 ? manifestVerticalDuration : langDuration);
+
+    if ((effectiveFormat === "vertical" || effectiveFormat === "all") && !existsSync(verticalVideo)) {
+      console.warn(`\n⚠️ [YOUTUBE] Vertical Shorts video file not found at: ${verticalVideo}. Skipping 9:16 Shorts upload.`);
+    } else if (
+      (effectiveFormat === "vertical" || effectiveFormat === "all") &&
+      !isEligibleForYoutubeShorts(effectiveVerticalDuration)
+    ) {
+      console.log(
+        `\n🛑 DURATION POLICY: [${lang.toUpperCase()}] Rendered 9:16 video duration is ${effectiveVerticalDuration.toFixed(1)}s (> 178s).`
+      );
       console.log(`   YouTube Shorts strictly limits vertical videos to <=180s (anything longer is forced into the Videos tab).`);
       console.log(`   Skipping Shorts upload for this edition to prevent channel video duplication.`);
-    } else if ((effectiveFormat === "vertical" || effectiveFormat === "all") && !existsSync(verticalVideo)) {
-      console.warn(`\n⚠️ [YOUTUBE] Vertical Shorts video file not found at: ${verticalVideo}. Skipping 9:16 Shorts upload.`);
     } else if ((effectiveFormat === "vertical" || effectiveFormat === "all") && existsSync(verticalVideo)) {
-      console.log(`\n📱 Checking Shorts (9:16) publication status for ${lang.toUpperCase()}...`);
+      console.log(
+        `\n📱 Checking Shorts (9:16) publication status for ${lang.toUpperCase()} (actual duration: ${effectiveVerticalDuration.toFixed(1)}s)...`
+      );
 
       let targetShortsId =
         (manifest.exports as any)?.[lang]?.vertical?.youtubeId ||
@@ -1644,7 +1695,13 @@ async function main() {
         : { exists: false };
 
       if (!remoteShortsCheck.exists) {
-        const duplicateShorts = await searchChannelForDuplicate(youtube, shortsTitle, displayTitle);
+        const duplicateShorts = await searchChannelForDuplicate(
+          youtube,
+          shortsTitle,
+          displayTitle,
+          lang,
+          "vertical"
+        );
         // Ensure the duplicate detected is NOT the landscape video that was just uploaded
         if (duplicateShorts && duplicateShorts.videoId !== currentLandscapeId) {
           const verifyStatus = await checkRemoteVideoStatus(youtube, duplicateShorts.videoId);

@@ -20,6 +20,20 @@ import {
   parseCompilationTheme,
 } from "./lib/batch-queue";
 
+export const MAX_CI_AUTO_RENDER_DURATION_SECONDS = 2400;
+const SLOT_RENDER_TIMEOUT_MS = Number(process.env.BUFFER_SLOT_RENDER_TIMEOUT_MS || 45 * 60 * 1000);
+
+export function estimateStoryLangDurationSeconds(manifest: any, lang: "id" | "en"): number {
+  const scenes: any[] = Array.isArray(manifest?.scenes) ? manifest.scenes : [];
+  return scenes.reduce((acc, s) => {
+    const dur =
+      lang === "en"
+        ? s?.audio?.en?.durationSeconds || s?.audio?.en?.duration || s?.durationSeconds || 0
+        : s?.audio?.id?.durationSeconds || s?.audio?.id?.duration || s?.durationSeconds || 0;
+    return acc + Number(dur || 0);
+  }, 0);
+}
+
 interface BufferOptions {
   daysAhead?: number;
   dryRun?: boolean;
@@ -359,16 +373,69 @@ async function main() {
           execSync(`npx tsx scripts/pack-edu-motion.ts --book "${slot.bookSlug}"`, { stdio: "inherit" });
         }
 
-        // Step 2: Render required orientation(s) in a single bundle pass
-        console.log(`   🎬 Rendering Remotion videos (${req.renderFormatArg}) for [${langLabel}]...`);
-        execSync(
-          `npx tsx scripts/render-book.ts --book "${slot.bookSlug}" --lang "${langArg}" --format "${req.renderFormatArg}" --resolution 1080p`,
-          { stdio: "inherit" }
-        );
+        // Render and push each language independently with a bounded timeout so marathon books cannot starve later slots
+        const localStoryJsonPath = path.join(process.cwd(), "stories", slot.bookSlug, "story.json");
+        let localManifest: any = null;
+        if (existsSync(localStoryJsonPath)) {
+          try {
+            localManifest = JSON.parse(await fs.readFile(localStoryJsonPath, "utf-8"));
+          } catch {}
+        }
 
-        // Step 3: Push rendered MP4s back to Cloudflare R2
-        console.log(`   ☁️ Uploading rendered MP4 video buffer to Cloudflare R2...`);
-        execSync(`npx tsx scripts/manage-story-storage.ts push ${slot.bookSlug} --include-videos`, { stdio: "inherit" });
+        const bufferedSlots: ScheduledSlot[] = [];
+        for (const bSlot of batchedSlots) {
+          const estDur = localManifest ? estimateStoryLangDurationSeconds(localManifest, bSlot.lang) : 0;
+          if (!isMotion && !force && estDur > MAX_CI_AUTO_RENDER_DURATION_SECONDS) {
+            const msg = `[MARATHON GUARD] ${slot.bookSlug} [${bSlot.lang.toUpperCase()}] is ${Math.round(estDur / 60)} min (>40 min CI cap) — skipped auto-render to avoid starving downstream slots (render locally or pass --force).`;
+            console.warn(`   ⚠️ ${msg}`);
+            failures.push({
+              bookSlug: bSlot.bookSlug,
+              lang: bSlot.lang,
+              date: bSlot.date,
+              error: msg,
+            });
+            continue;
+          }
+
+          console.log(`   🎬 Rendering Remotion videos (${req.renderFormatArg}) for [${bSlot.lang.toUpperCase()}]...`);
+          try {
+            execSync(
+              `npx tsx scripts/render-book.ts --book "${slot.bookSlug}" --lang "${bSlot.lang}" --format "${req.renderFormatArg}" --resolution 1080p`,
+              { stdio: "inherit", timeout: SLOT_RENDER_TIMEOUT_MS }
+            );
+            console.log(`   ☁️ Uploading rendered MP4 video buffer (${bSlot.lang.toUpperCase()}) to Cloudflare R2...`);
+            execSync(`npx tsx scripts/manage-story-storage.ts push ${slot.bookSlug} --include-videos`, {
+              stdio: "inherit",
+            });
+            bufferedSlots.push(bSlot);
+          } catch (langErr: any) {
+            const langErrMsg = langErr?.message || String(langErr);
+            console.error(`   ❌ Error rendering/pushing [${slot.bookSlug}] [${bSlot.lang.toUpperCase()}]:`, langErrMsg);
+            failures.push({
+              bookSlug: bSlot.bookSlug,
+              lang: bSlot.lang,
+              date: bSlot.date,
+              error: langErrMsg,
+            });
+          }
+        }
+
+        for (const bSlot of bufferedSlots) {
+          try {
+            await db.markCalendarSlotBuffered(bSlot.bookSlug, bSlot.lang);
+            await recordBufferedStory(bSlot.bookSlug);
+            console.log(`   ✔ Marked calendar slot as buffered in Cloudflare D1 for [${bSlot.bookSlug}] [${bSlot.lang}]`);
+          } catch (d1Err: any) {
+            console.warn(`   ⚠️ D1 buffer flag update warning: ${d1Err.message}`);
+          }
+        }
+
+        if (bufferedSlots.length > 0) {
+          console.log(
+            `   🎉 SUCCESS! Pre-render buffer complete for [${slot.bookSlug}] (${bufferedSlots.map((s) => s.lang.toUpperCase()).join("+")}) on ${slot.date}!`
+          );
+        }
+        continue;
       }
 
       for (const bSlot of batchedSlots) {

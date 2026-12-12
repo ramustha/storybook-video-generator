@@ -8,6 +8,7 @@ import { db } from "./lib/db";
 import { getOptimalRenderOptions } from "./lib/render-options";
 import { renderEduMotionVideo, resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
 import { alignRawWordsToManuscript } from "../src/subtitles/sync-timings";
+import { buildVerticalTeaserStory, computeStoryDurationSeconds } from "./lib/vertical-teaser";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -225,8 +226,24 @@ async function main() {
           ? "StorybookVideoComposition-Vertical"
           : "StorybookVideoComposition-Landscape";
 
+      const verticalPlan =
+        format === "vertical"
+          ? buildVerticalTeaserStory(storyData, lang)
+          : {
+              book: storyData,
+              isTeaser: false,
+              durationSeconds: Math.round(computeStoryDurationSeconds(storyData.scenes) * 10) / 10,
+              originalDurationSeconds: Math.round(computeStoryDurationSeconds(storyData.scenes) * 10) / 10,
+            };
+
+      if (format === "vertical" && verticalPlan.isTeaser) {
+        console.log(
+          `\n✂️ [TEASER CUT] Full ${lang.toUpperCase()} story is ${verticalPlan.originalDurationSeconds}s (>165s) — rendering ${verticalPlan.durationSeconds}s 9:16 Cliffhanger Teaser (${verticalPlan.book.scenes.length} scenes) for YouTube Shorts & Reels!`
+        );
+      }
+
       const inputProps = {
-        book: storyData,
+        book: verticalPlan.book,
         orientation: format,
         wordsMap,
       };
@@ -288,6 +305,8 @@ async function main() {
         resolution: `${width}x${height}`,
         renderedAt: new Date().toISOString(),
         path: path.relative(storyDir, outputLocation),
+        durationSeconds: verticalPlan.durationSeconds,
+        ...(verticalPlan.isTeaser ? { isTeaser: true } : {}),
       };
     }
   }
