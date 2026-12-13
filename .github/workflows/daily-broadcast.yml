@@ -40,7 +40,7 @@ on:
           - 'en'
         default: 'auto'
       slot:
-        description: 'Target Slot (auto, daily, morning, evening, motion, all)'
+        description: 'Target Slot (auto, daily, morning, evening, motion, compilation, all)'
         required: false
         type: choice
         options:
@@ -49,6 +49,7 @@ on:
           - 'morning'
           - 'evening'
           - 'motion'
+          - 'compilation'
           - 'all'
         default: 'auto'
       dry_run:
@@ -278,7 +279,11 @@ jobs:
             IS_ANNOUNCEMENT="true"
             WAVE_NUM="1"
           elif [ "${UTC_HOUR}" = "05" ] && [ "${UTC_MIN}" -ge "15" ]; then
-            # 05:30 UTC = 12:30 WIB (Wave 2 Midday Watch-Now)
+            # 05:30 UTC = 12:30 WIB (Wave 2 Legacy Midday Watch-Now)
+            IS_ANNOUNCEMENT="true"
+            WAVE_NUM="2"
+          elif [ "${UTC_HOUR}" = "16" ] && [ "${UTC_MIN}" -ge "15" ]; then
+            # 16:30 UTC = 23:30 WIB (Wave 2 Global EN Watch-Now, 90m after 22:00 WIB EN Premiere)
             IS_ANNOUNCEMENT="true"
             WAVE_NUM="2"
           elif [ "${UTC_HOUR}" = "13" ] && [ "${UTC_MIN}" -ge "15" ]; then

@@ -11,6 +11,7 @@ import {
   buildSocialEngagementCta,
   extractStoryMoral,
   matchesExpectedUploadLanguage,
+  resolveStoryDisplayTitle,
 } from "./lib/seo-formatter";
 import {
   checkInstagramPublishAllowed,
@@ -237,7 +238,7 @@ export function buildCaption(
 
     return `${rawTitle}! ${hook}${sticker}\n\n${ctaLine}\n\n✨ Nilai Moral: ${moral}\n${bedtimeHook}\n\n📖 ${badge} — Zayn Storybook\n${hashtags}`;
   } else {
-    const rawTitle = story.originalTitle || story.title || "Kids Storybook";
+    const rawTitle = resolveStoryDisplayTitle(story, "en") || "Kids Storybook";
     const hook = story.thumbnailConfig?.en?.hook || story.thumbnailConfig?.en?.headlineTop || "A heartwarming story for kids!";
     const badge = story.thumbnailConfig?.en?.badge || "Animated Children's Book";
     const sticker = story.thumbnailConfig?.en?.sticker ? ` ${story.thumbnailConfig.en.sticker}` : "";
@@ -1105,7 +1106,7 @@ async function main() {
   // Generate platform-tailored captions, title, and engagement first comments
   const caption = buildCaption(story, options.lang, options.format as "vertical" | "landscape", "facebook");
   const igCaption = buildCaption(story, options.lang, "vertical", "instagram");
-  const rawTitle = options.lang === "en" ? (story.originalTitle || story.title) : story.title;
+  const rawTitle = resolveStoryDisplayTitle(story, options.lang as "id" | "en");
   const title = (rawTitle || "Cerita Anak").replace(/\(.*\)/, "").trim();
   const moralHeadline = extractStoryMoral(story, options.lang as "id" | "en");
 

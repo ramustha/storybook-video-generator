@@ -81,15 +81,29 @@ export default {
         );
       }
     }
-    // 3. Wave 2 (05:30 UTC = 12:30 WIB) & Wave 3 (13:30 UTC = 20:30 WIB) Post-Publish Funnel (Illustration Books)
-    else if (cron === "30 5,13 * * *") {
-      const isWave2 = utcHour < 10;
+    // 3. Wave 3 (13:30 UTC = 20:30 WIB ID) & Wave 2 (16:30 UTC = 23:30 WIB EN, or legacy 05:30 UTC) Post-Publish Funnel
+    else if (cron === "30 13,16 * * *" || cron === "30 5,13 * * *") {
+      const isWave2 = utcHour !== 13;
       ctx.waitUntil(
         dispatchWorkflow(env, "daily-broadcast.yml", {
           action: isWave2 ? "wave2" : "wave3",
           slot: isWave2 ? "morning" : "evening",
           book: "auto",
           lang: isWave2 ? "en" : "id",
+          dry_run: false,
+        })
+      );
+    }
+    // 3A. Weekly ~20 Min Bedtime Marathon Compilation (12:30 UTC = 19:30 WIB: Fri ID / Sun EN)
+    else if (cron === "30 12 * * 5,0") {
+      const utcDay = scheduledDate.getUTCDay();
+      const marathonLang = utcDay === 0 ? "en" : "id";
+      ctx.waitUntil(
+        dispatchWorkflow(env, "daily-broadcast.yml", {
+          action: "broadcast",
+          slot: "compilation",
+          book: "auto",
+          lang: marathonLang,
           dry_run: false,
         })
       );
@@ -119,7 +133,7 @@ export default {
       } else if (utcHour === 10) {
         ctx.waitUntil(
           dispatchWorkflow(env, "readiness-check.yml", {
-            slot: "evening",
+            slot: "all",
             dry_run: false,
           })
         );
@@ -136,8 +150,8 @@ export default {
         }
       }
     }
-    // 4. Consolidated 00:00 / 12:00 / 19:00 UTC trigger
-    else if (cron === "0 0,12,19 * * *") {
+    // 4. Consolidated 00:00 / 12:00 / 15:00 / 19:00 UTC trigger
+    else if (cron === "0 0,12,15,19 * * *" || cron === "0 0,12,19 * * *") {
       if (utcHour === 0) {
         ctx.waitUntil(
           dispatchWorkflow(env, "daily-story-ingest.yml", {
@@ -165,6 +179,17 @@ export default {
             slot: "evening",
             book: "auto",
             lang: "id",
+            dry_run: false,
+          })
+        );
+      } else if (utcHour === 15) {
+        // 15:00 UTC = 22:00 WIB (3 PM UK / 10 AM US East) global prime EN broadcast
+        ctx.waitUntil(
+          dispatchWorkflow(env, "daily-broadcast.yml", {
+            action: "broadcast",
+            slot: "morning",
+            book: "auto",
+            lang: "en",
             dry_run: false,
           })
         );

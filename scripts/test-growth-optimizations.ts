@@ -8,12 +8,19 @@ import {
   matchesExpectedUploadLanguage,
   matchesExpectedYoutubeFormat,
   normalizeHookForTitle,
+  resolveStoryDisplayTitle,
   sanitizeYoutubeDescription,
 } from "./lib/seo-formatter";
 import {
   buildVerticalTeaserStory,
   isEligibleForYoutubeShorts,
+  MAX_TEASER_COVER_SECONDS,
 } from "./lib/vertical-teaser";
+import {
+  DAILY_CALENDAR_MONTH_1,
+  isCompilationSlot,
+  WEEKLY_BEDTIME_MARATHONS_2026,
+} from "./content-calendar";
 import {
   estimateStoryLangDurationSeconds,
   MAX_CI_AUTO_RENDER_DURATION_SECONDS,
@@ -313,7 +320,42 @@ async function runTests() {
   assert.strictEqual(shouldUseR2ForFacebookUpload(151 * 1024 * 1024), true, "151 MB FB upload must route via R2 file_url");
   assert.strictEqual(shouldUseR2ForFacebookUpload(487 * 1024 * 1024), true, "487 MB FB upload must route via R2 file_url");
 
-  console.log("✅ All 14 Growth, Remotion 2.0, Threads & Large-Book Upload tests passed!");
+  // 15. Growth Pack: English bedtimeTitle resolution, 2.5s teaser hook cover, and weekly Bedtime Marathons
+  assert.strictEqual(
+    resolveStoryDisplayTitle(
+      { title: "Celengan Ruru", originalTitle: "Celengan Ruru", thumbnailConfig: { en: { bedtimeTitle: "Ruru's Piggy Bank" } } },
+      "en"
+    ),
+    "Ruru's Piggy Bank",
+    "EN BUDI books with untranslated originalTitle must resolve to thumbnailConfig.en.bedtimeTitle"
+  );
+  assert.strictEqual(
+    resolveStoryDisplayTitle(
+      { title: "Keajaiban di Langit", originalTitle: "Rainy Day Wonders" },
+      "en"
+    ),
+    "Rainy Day Wonders",
+    "Distinct English originalTitle must be preserved"
+  );
+  assert.strictEqual(
+    resolveStoryDisplayTitle(
+      { title: "Celengan Ruru", originalTitle: "Celengan Ruru", thumbnailConfig: { en: { bedtimeTitle: "Ruru's Piggy Bank" } } },
+      "id"
+    ),
+    "Celengan Ruru",
+    "ID title must always stay Indonesian"
+  );
+  assert(
+    teaserRes.book.scenes[0].durationSeconds <= MAX_TEASER_COVER_SECONDS,
+    `9:16 teaser cover must be <=${MAX_TEASER_COVER_SECONDS}s for 0-3s hook retention, got ${teaserRes.book.scenes[0].durationSeconds}s`
+  );
+  assert(WEEKLY_BEDTIME_MARATHONS_2026.length >= 6, "Expected 6 scheduled weekly Bedtime Marathons");
+  assert(
+    WEEKLY_BEDTIME_MARATHONS_2026.every((m) => isCompilationSlot(m) && DAILY_CALENDAR_MONTH_1.includes(m)),
+    "All weekly marathons must be registered in DAILY_CALENDAR_MONTH_1 and recognized by isCompilationSlot"
+  );
+
+  console.log("✅ All 15 Growth, Remotion 2.0, Threads & Viewer-Growth Pack tests passed!");
 }
 
 runTests().catch((err) => {

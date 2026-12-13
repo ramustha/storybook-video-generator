@@ -1,5 +1,6 @@
 export const MAX_FULL_VERTICAL_SECONDS = 165;
 export const MAX_YOUTUBE_SHORTS_SECONDS = 178;
+export const MAX_TEASER_COVER_SECONDS = 2.5;
 export const TARGET_TEASER_BODY_SECONDS = 52;
 export const MAX_SINGLE_TEASER_SCENE_SECONDS = 42;
 
@@ -55,7 +56,8 @@ export function buildVerticalTeaserStory(
 
   if (coverScene) {
     const coverClone = JSON.parse(JSON.stringify(coverScene));
-    coverClone.durationSeconds = Math.min(Number(coverClone.durationSeconds || 6), 12);
+    // Keep 9:16 teaser cover crisp (<=2.5s) so viewers hit Scene 1 action inside the 0-3s retention window
+    coverClone.durationSeconds = Math.min(Number(coverClone.durationSeconds || MAX_TEASER_COVER_SECONDS), MAX_TEASER_COVER_SECONDS);
     selected.push(coverClone);
     elapsed += coverClone.durationSeconds;
   }

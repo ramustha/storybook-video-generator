@@ -18,6 +18,7 @@ import {
   buildEngagementComment,
   matchesExpectedUploadLanguage,
   matchesExpectedYoutubeFormat,
+  resolveStoryDisplayTitle,
   sanitizeYoutubeDescription,
 } from "./lib/seo-formatter";
 import { resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
@@ -1316,7 +1317,8 @@ async function main() {
       kitMeta = parseMetadataKit(kitContent, lang);
     }
 
-    const displayTitle = isEn ? (manifest.originalTitle || manifest.title) : manifest.title;
+    const resolvedEnTitle = resolveStoryDisplayTitle(manifest, "en");
+    const displayTitle = isEn ? resolvedEnTitle : manifest.title;
     const chapters: string = generateChapters(manifest.scenes, lang);
 
     const mAny = manifest as any;
@@ -1335,7 +1337,7 @@ async function main() {
     const seoLandscape = generateSeoMetadata({
       bookSlug,
       title: manifest.title,
-      originalTitle: manifest.originalTitle,
+      originalTitle: resolvedEnTitle,
       hook: seoHook,
       lang,
       format: "landscape",
@@ -1351,7 +1353,7 @@ async function main() {
     const seoVertical = generateSeoMetadata({
       bookSlug,
       title: manifest.title,
-      originalTitle: manifest.originalTitle,
+      originalTitle: resolvedEnTitle,
       hook: seoHook,
       lang,
       format: "vertical",
@@ -1372,7 +1374,7 @@ async function main() {
     const landscapeLocalizations = buildYoutubeLocalizations({
       bookSlug,
       title: manifest.title,
-      originalTitle: manifest.originalTitle,
+      originalTitle: resolvedEnTitle,
       hook: altSeoHook,
       lang,
       format: "landscape",
@@ -1387,7 +1389,7 @@ async function main() {
     const verticalLocalizations = buildYoutubeLocalizations({
       bookSlug,
       title: manifest.title,
-      originalTitle: manifest.originalTitle,
+      originalTitle: resolvedEnTitle,
       hook: altSeoHook,
       lang,
       format: "vertical",
@@ -1651,7 +1653,7 @@ async function main() {
         shortsDesc = generateSeoMetadata({
           bookSlug,
           title: manifest.title,
-          originalTitle: manifest.originalTitle,
+          originalTitle: resolvedEnTitle,
           hook: seoHook,
           lang,
           format: "vertical",
