@@ -742,6 +742,12 @@ function buildInstagramFirstComment(
   });
 }
 
+export const FACEBOOK_DIRECT_UPLOAD_MAX_BYTES = 40 * 1024 * 1024;
+
+export function shouldUseR2ForFacebookUpload(fileSizeBytes: number): boolean {
+  return Number.isFinite(fileSizeBytes) && fileSizeBytes > FACEBOOK_DIRECT_UPLOAD_MAX_BYTES;
+}
+
 async function uploadToFacebookPage(
   videoSource: { localPath?: string; publicUrl?: string },
   title: string,
@@ -1289,16 +1295,37 @@ async function main() {
       );
     }
   } else if (options.platform === "facebook") {
-    // Standalone Facebook upload
-    const fbResult = await uploadToFacebookPage(
-      { localPath: videoPath },
-      title,
-      caption,
-      config,
-      options.format as "vertical" | "landscape",
-      thumbnailPath,
-      buildFacebookVideoFirstComment(title, options.lang as "id" | "en", moralHeadline)
-    );
+    // Route >40 MB standalone Facebook uploads via Cloudflare R2 file_url to avoid Graph API HTTP 413
+    const videoStats = await fs.stat(videoPath);
+    const useR2 = shouldUseR2ForFacebookUpload(videoStats.size);
+    let fbResult: { videoId: string; permalink: string };
+
+    if (useR2) {
+      const { publicVideoUrl, cleanup } = await uploadVideoToR2(videoPath, options.bookSlug, options.lang);
+      try {
+        fbResult = await uploadToFacebookPage(
+          { publicUrl: publicVideoUrl },
+          title,
+          caption,
+          config,
+          options.format as "vertical" | "landscape",
+          thumbnailPath,
+          buildFacebookVideoFirstComment(title, options.lang as "id" | "en", moralHeadline)
+        );
+      } finally {
+        await cleanup();
+      }
+    } else {
+      fbResult = await uploadToFacebookPage(
+        { localPath: videoPath },
+        title,
+        caption,
+        config,
+        options.format as "vertical" | "landscape",
+        thumbnailPath,
+        buildFacebookVideoFirstComment(title, options.lang as "id" | "en", moralHeadline)
+      );
+    }
 
     if (!story.publications.facebook) story.publications.facebook = {};
     if (!story.publications.facebook[options.lang]) story.publications.facebook[options.lang] = {};
