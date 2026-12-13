@@ -103,6 +103,17 @@ export interface SeoMetadataResult {
   hashtags: string[];
 }
 
+export function sanitizeYoutubeDescription(rawDesc: string, maxChars = 4800): string {
+  const cleaned = (rawDesc || "").replace(/[<>]/g, "").trim();
+  if (cleaned.length <= maxChars) return cleaned;
+  const sliced = cleaned.slice(0, maxChars);
+  const lastNewline = sliced.lastIndexOf("\n");
+  if (lastNewline >= Math.floor(maxChars * 0.7)) {
+    return sliced.slice(0, lastNewline).trim();
+  }
+  return sliced.trim();
+}
+
 export function sanitizeTitle(rawTitle: string, maxLen = 95): string {
   const sanitized = rawTitle
     .replace(/[<>]/g, "")
@@ -419,7 +430,7 @@ export function generateSeoMetadata(options: SeoMetadataOptions): SeoMetadataRes
 
   return {
     title,
-    description,
+    description: sanitizeYoutubeDescription(description),
     tags,
     hashtags,
   };
@@ -443,8 +454,13 @@ export interface ChapterSceneLike {
 }
 
 export function formatChapterTimestamp(totalSeconds: number): string {
-  const m = Math.floor(totalSeconds / 60);
-  const s = Math.floor(totalSeconds % 60);
+  const total = Math.max(0, Math.floor(totalSeconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+  }
   return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
 }
 
@@ -459,13 +475,19 @@ export function generateStoryChapters(
   let elapsed = 0;
   const lines: string[] = [];
   const isEn = lang === "en";
+  const storySceneCount = scenes.filter(
+    (s) => s.type !== "cover" && s.type !== "moral" && s.type !== "outro"
+  ).length;
+  // Sample long chapter books (>20 story scenes) so chapters stay readable under YouTube's 5,000-char limit
+  const storyStep = storySceneCount > 20 ? Math.ceil(storySceneCount / 16) : 1;
+  let storySeen = 0;
 
   for (const scene of scenes) {
     const timestamp = formatChapterTimestamp(elapsed);
     const sceneText = (isEn && scene.audio?.en?.text)
       ? scene.audio.en.text
       : scene.audio?.text || "";
-    const cleanText = sceneText.replace(/[\r\n]+/g, " ").trim();
+    const cleanText = sceneText.replace(/[\r\n]+/g, " ").replace(/[<>]/g, "").trim();
 
     if (scene.type === "cover") {
       const label = isEn ? "Intro" : "Pembuka";
@@ -478,8 +500,11 @@ export function generateStoryChapters(
       const label = isEn ? "Outro & Next Story" : "Penutup & Rekomendasi";
       lines.push(`${timestamp} ${label}`);
     } else {
-      const label = isEn ? `Chapter ${scene.index}` : `Bagian ${scene.index}`;
-      lines.push(`${timestamp} ${cleanText ? `${label}: ${cleanText.slice(0, 35)}...` : label}`);
+      if (storySeen % storyStep === 0) {
+        const label = isEn ? `Chapter ${scene.index}` : `Bagian ${scene.index}`;
+        lines.push(`${timestamp} ${cleanText ? `${label}: ${cleanText.slice(0, 35)}...` : label}`);
+      }
+      storySeen++;
     }
 
     const duration = (isEn && scene.audio?.en?.durationSeconds)

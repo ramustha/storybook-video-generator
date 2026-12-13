@@ -18,6 +18,7 @@ import {
   buildEngagementComment,
   matchesExpectedUploadLanguage,
   matchesExpectedYoutubeFormat,
+  sanitizeYoutubeDescription,
 } from "./lib/seo-formatter";
 import { resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
 import { isEligibleForYoutubeShorts } from "./lib/vertical-teaser";
@@ -337,11 +338,12 @@ async function uploadVideo(
   }
 
   const safeTitle = sanitizeTitle(metadata.title, 95);
+  const safeDescription = sanitizeYoutubeDescription(metadata.description);
   const langConfig = resolveYoutubeLanguageConfig(metadata.lang || "id");
   const requestBody: any = {
     snippet: {
       title: safeTitle,
-      description: metadata.description,
+      description: safeDescription,
       tags: metadata.tags,
       categoryId: metadata.categoryId || "1", // 1 = Film & Animation, 27 = Education
       defaultLanguage: langConfig.defaultLanguage,
@@ -350,7 +352,15 @@ async function uploadVideo(
     status: statusBody,
   };
   if (metadata.localizations && Object.keys(metadata.localizations).length > 0) {
-    requestBody.localizations = metadata.localizations;
+    requestBody.localizations = Object.fromEntries(
+      Object.entries(metadata.localizations).map(([k, v]) => [
+        k,
+        {
+          title: sanitizeTitle(v.title, 95),
+          description: sanitizeYoutubeDescription(v.description),
+        },
+      ])
+    );
   }
   let res: any;
   try {
@@ -560,12 +570,13 @@ async function updateVideoMetadata(
   }
 ) {
   const safeTitle = sanitizeTitle(metadata.title, 95);
+  const safeDescription = sanitizeYoutubeDescription(metadata.description);
   const langConfig = resolveYoutubeLanguageConfig(metadata.lang || "id");
   const requestBody: any = {
     id: videoId,
     snippet: {
       title: safeTitle,
-      description: metadata.description,
+      description: safeDescription,
       tags: metadata.tags,
       categoryId: metadata.categoryId || "1",
       defaultLanguage: langConfig.defaultLanguage,
@@ -573,7 +584,15 @@ async function updateVideoMetadata(
     },
   };
   if (metadata.localizations && Object.keys(metadata.localizations).length > 0) {
-    requestBody.localizations = metadata.localizations;
+    requestBody.localizations = Object.fromEntries(
+      Object.entries(metadata.localizations).map(([k, v]) => [
+        k,
+        {
+          title: sanitizeTitle(v.title, 95),
+          description: sanitizeYoutubeDescription(v.description),
+        },
+      ])
+    );
   }
   console.log(`📝 Updating metadata on YouTube for video ${videoId} (${langConfig.defaultLanguage}/${langConfig.defaultAudioLanguage})...`);
   try {

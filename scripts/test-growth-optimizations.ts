@@ -2,10 +2,13 @@ import assert from "assert";
 import {
   buildEngagementComment,
   buildFocusedSocialHashtags,
+  formatChapterTimestamp,
   generateSeoMetadata,
+  generateStoryChapters,
   matchesExpectedUploadLanguage,
   matchesExpectedYoutubeFormat,
   normalizeHookForTitle,
+  sanitizeYoutubeDescription,
 } from "./lib/seo-formatter";
 import {
   buildVerticalTeaserStory,
@@ -15,7 +18,7 @@ import {
   estimateStoryLangDurationSeconds,
   MAX_CI_AUTO_RENDER_DURATION_SECONDS,
 } from "./buffer-prerender";
-import { buildCaption } from "./upload-meta";
+import { buildCaption, shouldUseR2ForFacebookUpload } from "./upload-meta";
 import {
   computeEngagementCueWindows,
   resolveEngagementCtaCopy,
@@ -298,7 +301,19 @@ async function runTests() {
   assert(idDur > MAX_CI_AUTO_RENDER_DURATION_SECONDS, `Expected ID marathon >2400s, got ${idDur}`);
   assert(enDur < MAX_CI_AUTO_RENDER_DURATION_SECONDS, `Expected EN edition <2400s, got ${enDur}`);
 
-  console.log("✅ All 13 Growth, Remotion 2.0, Threads & Teaser-Cut tests passed!");
+  // 14. Large-book YouTube description sanitizer (<=4800 chars, no <>), H:MM:SS chapters, and FB >40MB R2 routing
+  assert.strictEqual(formatChapterTimestamp(5200), "1:26:40", "Over-1-hour timestamps must use H:MM:SS");
+  const megaChapters = generateStoryChapters(megaChapterBook.scenes as any, "id");
+  assert(megaChapters.split("\n").length <= 22, `69-scene chapter book must sample chapters cleanly, got ${megaChapters.split("\n").length}`);
+  assert(megaChapters.includes("1:2"), "Long chapter book timestamps must reach H:MM:SS format");
+  const overshotDesc = sanitizeYoutubeDescription(`${"A <tag> line\n".repeat(600)}`, 4800);
+  assert(overshotDesc.length <= 4800, `Sanitized YouTube description exceeded 4800 chars: ${overshotDesc.length}`);
+  assert(!/[<>]/.test(overshotDesc), "Sanitized YouTube description must strip < and >");
+  assert.strictEqual(shouldUseR2ForFacebookUpload(20 * 1024 * 1024), false, "20 MB FB upload can use direct multipart");
+  assert.strictEqual(shouldUseR2ForFacebookUpload(151 * 1024 * 1024), true, "151 MB FB upload must route via R2 file_url");
+  assert.strictEqual(shouldUseR2ForFacebookUpload(487 * 1024 * 1024), true, "487 MB FB upload must route via R2 file_url");
+
+  console.log("✅ All 14 Growth, Remotion 2.0, Threads & Large-Book Upload tests passed!");
 }
 
 runTests().catch((err) => {
