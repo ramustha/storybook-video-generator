@@ -1,0 +1,47 @@
+scripts/upload-meta.ts
+  698ac31901cd73e0 14,241,1109
+scripts/publish-announcement.ts
+  698ac31901cd73e0 18,24,307,488-489,498-499,504-508,515,531,533,553,803,813,1025-1026,1028,1033-1034,1487,1669,2058-2060,2066,2081,2091
+scripts/lib/vertical-teaser.ts
+  698ac31901cd73e0 3,59-60
+.github/workflows/daily-broadcast.yml
+  698ac31901cd73e0 43,52,282-286
+scripts/upload-youtube.ts
+  698ac31901cd73e0 21,1320-1321,1340,1356,1377,1392,1656
+cloudflare/daily-broadcast-cron/wrangler.toml
+  698ac31901cd73e0 7-11,13
+.github/workflows/readiness-check.yml
+  698ac31901cd73e0 7,15
+scripts/check-publish-readiness.ts
+  698ac31901cd73e0 2,9,32,36,53-56,134-138
+cloudflare/daily-broadcast-cron/src/index.js
+  698ac31901cd73e0 84-86,97-110,136,153-154,185-192
+scripts/lib/seo-formatter.ts
+  698ac31901cd73e0 106-117
+scripts/content-calendar.ts
+  698ac31901cd73e0 101-180,1404,1763,1809,1814-1815,1817,1821,1825-1827,1841-1848,1852,1856,2086
+scripts/render-book.ts
+  698ac31901cd73e0 12,96
+scripts/test-growth-optimizations.ts
+  698ac31901cd73e0 11,17,20-23,323-356,358
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.1.23",
+  "base_commit_sha": "2ee7cced4fea312cb5b19086ff4d41b300b35264",
+  "prompts": {
+    "698ac31901cd73e0": {
+      "agent_id": {
+        "tool": "gemini",
+        "id": "a4b65591-83d1-4935-8a2a-296ff3ee5e38",
+        "model": "unknown"
+      },
+      "human_author": "ramustha <ramusthanest@gmail.com>",
+      "messages": [],
+      "total_additions": 262,
+      "total_deletions": 60,
+      "accepted_lines": 262,
+      "overriden_lines": 0
+    }
+  }
+}
