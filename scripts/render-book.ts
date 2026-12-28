@@ -9,6 +9,7 @@ import { getOptimalRenderOptions } from "./lib/render-options";
 import { renderEduMotionVideo, resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
 import { alignRawWordsToManuscript } from "../src/subtitles/sync-timings";
 import { buildVerticalTeaserStory, computeStoryDurationSeconds } from "./lib/vertical-teaser";
+import { resolveStoryDisplayTitle } from "./lib/seo-formatter";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -92,7 +93,7 @@ async function main() {
     // Deep clone story data for active language
     const storyData = JSON.parse(JSON.stringify(rawManifest));
     if (lang === "en") {
-      storyData.title = rawManifest.originalTitle || rawManifest.title;
+      storyData.title = resolveStoryDisplayTitle(rawManifest, "en");
       storyData.language = "en-US";
       for (const scene of storyData.scenes) {
         if (scene.audio?.en) {

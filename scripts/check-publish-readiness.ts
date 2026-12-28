@@ -1,12 +1,12 @@
 import path from "path";
-import { getTodaySlot, isFullMotionSlot, ScheduledSlot } from "./content-calendar";
+import { getTodaySlot, isCompilationSlot, isFullMotionSlot, ScheduledSlot } from "./content-calendar";
 import { inspectStoryReadinessInR2 } from "./manage-story-storage";
 import { getRequiredBufferOrientations, parseCompilationTheme } from "./lib/batch-queue";
 import { db } from "./lib/db";
 import { getTelegramConfig, sendTelegramMessage } from "./notify-telegram";
 import { loadJsonArraySafe, resolveExistingSlotPublications } from "./lib/portal-sync";
 
-type SlotFilter = "morning" | "evening" | "motion" | "all" | "auto";
+type SlotFilter = "morning" | "evening" | "motion" | "compilation" | "all" | "auto";
 
 function getWibContext(): { dateStr: string; hour: number } {
   const now = new Date();
@@ -29,10 +29,11 @@ function getWibContext(): { dateStr: string; hour: number } {
 }
 
 function isMorningIllustrationSlot(slot: ScheduledSlot): boolean {
-  if (isFullMotionSlot(slot)) return false;
+  if (isFullMotionSlot(slot) || isCompilationSlot(slot)) return false;
   return (
     slot.timeSlot.includes("07:") ||
     slot.timeSlot.includes("08:") ||
+    slot.timeSlot.includes("22:") ||
     slot.timeSlot.toLowerCase().includes("pagi") ||
     slot.slotType.toLowerCase().includes("morning")
   );
@@ -49,7 +50,10 @@ function resolveTargetSlots(slots: ScheduledSlot[], slotFilter: SlotFilter, jaka
 
   if (effective === "morning") return slots.filter((s) => isMorningIllustrationSlot(s));
   if (effective === "motion") return slots.filter((s) => isFullMotionSlot(s));
-  if (effective === "evening") return slots.filter((s) => !isFullMotionSlot(s) && !isMorningIllustrationSlot(s));
+  if (effective === "compilation") return slots.filter((s) => isCompilationSlot(s));
+  if (effective === "evening") {
+    return slots.filter((s) => !isFullMotionSlot(s) && !isCompilationSlot(s) && !isMorningIllustrationSlot(s));
+  }
   return slots;
 }
 
@@ -127,7 +131,11 @@ async function main() {
   }
 
   const lines = incompleteAlerts.map(({ slot, missingItems }) => {
-    const kind = isFullMotionSlot(slot) ? "🎬 Full-Motion" : "📖 Illustration";
+    const kind = isFullMotionSlot(slot)
+      ? "🎬 Full-Motion"
+      : isCompilationSlot(slot)
+        ? "🎞️ Bedtime Marathon"
+        : "📖 Illustration";
     return (
       `• <b>${slot.bookSlug}</b> [<code>${slot.lang.toUpperCase()}</code>] — ${kind}\n` +
       `  ⏰ Jadwal: <b>${targetDate} ${slot.timeSlot}</b> (${slot.slotType})\n` +

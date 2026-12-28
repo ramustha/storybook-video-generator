@@ -103,6 +103,18 @@ export interface SeoMetadataResult {
   hashtags: string[];
 }
 
+export function resolveStoryDisplayTitle(story: any, lang: "id" | "en"): string {
+  const idTitle = String(story?.title || story?.slug || "").trim();
+  if (lang !== "en") return idTitle;
+  const orig = String(story?.originalTitle || "").trim();
+  const enBedtime = String(story?.thumbnailConfig?.en?.bedtimeTitle || "").trim();
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+  // Prefer originalTitle when distinct from Indonesian title; otherwise use translated English bedtimeTitle
+  if (orig && norm(orig) !== norm(idTitle)) return orig;
+  if (enBedtime) return enBedtime;
+  return orig || idTitle;
+}
+
 export function sanitizeYoutubeDescription(rawDesc: string, maxChars = 4800): string {
   const cleaned = (rawDesc || "").replace(/[<>]/g, "").trim();
   if (cleaned.length <= maxChars) return cleaned;

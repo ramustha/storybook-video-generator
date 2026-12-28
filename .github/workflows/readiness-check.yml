@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       slot:
-        description: 'Target Slot to Check H-2 (auto, morning, evening, motion, all)'
+        description: 'Target Slot to Check H-2 (auto, morning, evening, motion, compilation, all)'
         required: true
         type: choice
         options:
@@ -12,6 +12,7 @@ on:
           - 'morning'
           - 'evening'
           - 'motion'
+          - 'compilation'
           - 'all'
         default: 'auto'
       date:

@@ -15,12 +15,13 @@ import {
   notifyTelegramFailure,
   notifyTelegramAnnouncement,
 } from "./notify-telegram";
-import { DAILY_CALENDAR_MONTH_1, isFullMotionSlot } from "./content-calendar";
+import { DAILY_CALENDAR_MONTH_1, isCompilationSlot, isFullMotionSlot } from "./content-calendar";
 import { db } from "./lib/db";
 import { pullStory } from "./manage-story-storage";
 import {
   buildSocialEngagementCta,
   resolveRelatedPublishedVideos,
+  resolveStoryDisplayTitle,
 } from "./lib/seo-formatter";
 import { loadJsonArraySafe } from "./lib/portal-sync";
 
@@ -303,7 +304,7 @@ export function generateTeaserCopy(
   slotTime: string
 ): TailoredTeaserCopies {
   const isId = lang === "id";
-  const rawTitle = isId ? story.title : (story.originalTitle || story.title);
+  const rawTitle = resolveStoryDisplayTitle(story, isId ? "id" : "en");
   const cleanTitle = rawTitle.replace(/[!]+$/, "").trim();
 
   // Extract story summary & moral lesson directly from narrative scenes and manifest
@@ -484,8 +485,8 @@ export function generateDailyLineupCopy(
   const morningLang: "id" | "en" = (morningSlot.lang || "en") === "id" ? "id" : "en";
   const morningRawTitle =
     morningLang === "id"
-      ? morningStory.title || morningStory.originalTitle || "Cerita Pagi Ceria"
-      : morningStory.originalTitle || morningStory.title || "Morning English Story";
+      ? resolveStoryDisplayTitle(morningStory, "id") || "Cerita Pagi Ceria"
+      : resolveStoryDisplayTitle(morningStory, "en") || "Morning English Story";
   const morningCleanTitle = morningRawTitle.replace(/[!]+$/, "").trim();
   const morningSummary = extractStorySummary(morningStory, morningLang, 210);
   const morningMoral = extractMoral(morningStory, morningLang, false);
@@ -494,20 +495,24 @@ export function generateDailyLineupCopy(
   const eveningLang: "id" | "en" = (eveningSlot.lang || "id") === "en" ? "en" : "id";
   const eveningRawTitle =
     eveningLang === "id"
-      ? eveningStory.title || eveningStory.originalTitle || "Dongeng Pengantar Tidur"
-      : eveningStory.originalTitle || eveningStory.title || "Bedtime Story";
+      ? resolveStoryDisplayTitle(eveningStory, "id") || "Dongeng Pengantar Tidur"
+      : resolveStoryDisplayTitle(eveningStory, "en") || "Bedtime Story";
   const eveningCleanTitle = eveningRawTitle.replace(/[!]+$/, "").trim();
   const eveningSummary = extractStorySummary(eveningStory, eveningLang, 210);
   const eveningMoral = extractMoral(eveningStory, eveningLang, true);
 
-  const morningTime = morningSlot.time_slot || morningSlot.timeSlot || "08:30 WIB";
+  const rawMorningTime = morningSlot.time_slot || morningSlot.timeSlot || "22:00 WIB";
+  const morningTime = morningLang === "en" && rawMorningTime.includes("08:30") ? "22:00 WIB" : rawMorningTime;
+  const isGlobalPrimeEn = morningTime.includes("22:");
+  const morningSlotPrefix = isGlobalPrimeEn ? `🌍 [GLOBAL EN · ${morningTime}]` : `🌅 [PAGI · ${morningTime}]`;
+  const morningThreadsEmoji = isGlobalPrimeEn ? "🌍" : "🌅";
   const eveningTime = eveningSlot.time_slot || eveningSlot.timeSlot || "19:00 WIB";
 
   // 1. INSTAGRAM FEED CAROUSEL CAPTION
   const captionInstagram = `🌟 MENU DONGENG ZAYN HARI INI 🌟
 Selamat pagi Ayah, Bunda & Adik-adik tersayang! 🥰
 
-🌅 [PAGI · ${morningTime}] ${morningHeaderLabel}: "${morningCleanTitle}"
+${morningSlotPrefix} ${morningHeaderLabel}: "${morningCleanTitle}"
 📖 Ringkasan: ${morningSummary}
 💡 Pesan Moral: ${morningMoral}
 
@@ -523,9 +528,9 @@ ${buildSocialEngagementCta("id", "feed")}
 
   // 2. FACEBOOK PAGE MULTI-PHOTO CAPTION
   const captionFacebook = `🌟 MENU DONGENG ZAYN HARI INI (${dateStr}) 🌟
-Selamat pagi Ayah & Bunda! Dua kisah bermakna siap menemani pagi dan waktu tidur si kecil hari ini:
+Selamat pagi Ayah & Bunda! Dua kisah bermakna siap menemani hari dan waktu tidur si kecil hari ini:
 
-🌅 [PAGI · ${morningTime}] ${morningHeaderLabel}: "${morningCleanTitle}"
+${morningSlotPrefix} ${morningHeaderLabel}: "${morningCleanTitle}"
 📖 Ringkasan Cerita:
 ${morningSummary}
 💡 Pesan Moral:
@@ -545,7 +550,7 @@ ${buildSocialEngagementCta("id", "feed")}
   // 3. THREADS CAPTION (< 500 chars)
   const captionThreads = trimText(
     `Menu Dongeng @zayn.storybook hari ini 🌟
-🌅 ${morningTime}: "${morningCleanTitle}" — ${extractStorySummary(morningStory, morningLang, 95)} (💡 ${morningMoral})
+${morningThreadsEmoji} ${morningTime}: "${morningCleanTitle}" — ${extractStorySummary(morningStory, morningLang, 95)} (💡 ${morningMoral})
 🌙 ${eveningTime}: "${eveningCleanTitle}" — ${extractStorySummary(eveningStory, eveningLang, 95)} (💖 ${extractMoral(eveningStory, eveningLang, false)})
 
 Tonton lengkapnya di YouTube, Instagram & Facebook @zayn.storybook! 👇`,
@@ -795,7 +800,7 @@ async function resolveDailyLineupSlots(targetDate: string): Promise<{
     });
   }
 
-  const bookSlots = slots.filter((s) => !isFullMotionSlot(s));
+  const bookSlots = slots.filter((s) => !isFullMotionSlot(s) && !isCompilationSlot(s));
   if (bookSlots.length === 0) {
     return null;
   }
@@ -805,7 +810,7 @@ async function resolveDailyLineupSlots(targetDate: string): Promise<{
       const time = (s.time_slot || s.timeSlot || "").toLowerCase();
       const type = (s.slot_type || s.slotType || "").toLowerCase();
       const lang = s.lang || "";
-      return time.includes("08:") || time.includes("07:") || type.includes("morning") || lang === "en";
+      return time.includes("08:") || time.includes("07:") || time.includes("22:") || type.includes("morning") || lang === "en";
     }) || bookSlots[0];
 
   const eveningSlot =
@@ -1017,15 +1022,16 @@ export async function publishDailyLineupAnnouncement(options: AnnouncementOption
   } else if (errors.length === 0) {
     try {
       const mTitle = (morningLang === "id"
-        ? morningStory.title || morningStory.originalTitle
-        : morningStory.originalTitle || morningStory.title || morningBook
+        ? resolveStoryDisplayTitle(morningStory, "id") || morningBook
+        : resolveStoryDisplayTitle(morningStory, "en") || morningBook
       ).replace(/[!]+$/, "").trim();
-      const eTitle = (eveningStory.title || eveningStory.originalTitle || eveningBook).replace(/[!]+$/, "").trim();
+      const eTitle = (resolveStoryDisplayTitle(eveningStory, "id") || eveningBook).replace(/[!]+$/, "").trim();
       const mThumb = morningLang === "id" ? morningStory.thumbnailConfig?.id : morningStory.thumbnailConfig?.en;
       const mHook = mThumb?.hook;
       const eThumb = eveningStory.thumbnailConfig?.id;
       const eHook = eThumb?.hook;
-      const mTime = morningSlot.time_slot || morningSlot.timeSlot || "08:30 WIB";
+      const rawMTime = morningSlot.time_slot || morningSlot.timeSlot || "22:00 WIB";
+      const mTime = morningLang === "en" && rawMTime.includes("08:30") ? "22:00 WIB" : rawMTime;
       const eTime = eveningSlot.time_slot || eveningSlot.timeSlot || "19:00 WIB";
 
       await notifyTelegramAnnouncement({
@@ -1478,7 +1484,7 @@ export async function publishPostPublishWaveAnnouncement(
     return { success: true, skipped: true, targetBook, lang: targetLang };
   }
 
-  const rawTitle = targetLang === "id" ? story.title || story.originalTitle : story.originalTitle || story.title || targetBook;
+  const rawTitle = resolveStoryDisplayTitle(story, targetLang) || targetBook;
   const cleanTitle = String(rawTitle || targetBook).replace(/[!]+$/, "").trim();
   const summary = extractStorySummary(story, targetLang, 280);
   const summaryShort = extractStorySummary(story, targetLang, 150);
@@ -1660,7 +1666,7 @@ export function generateFullMotionCopy(params: {
   const isEn = slotLang === "en";
   const slotLangBanner = isEn ? "English Edition 🇬🇧" : "Bahasa Indonesia 🇮🇩";
   const cleanTitleId = (story?.title || targetBook).replace(/[!]+$/, "").trim();
-  const cleanTitleEn = (story?.originalTitle || cleanTitleId).replace(/[!]+$/, "").trim();
+  const cleanTitleEn = (resolveStoryDisplayTitle(story, "en") || cleanTitleId).replace(/[!]+$/, "").trim();
   const displayTitle = isEn ? cleanTitleEn : cleanTitleId;
   const storySummary = extractStorySummary(story, slotLang, 280);
   const moral = extractMoral(story, slotLang, true);
@@ -2049,12 +2055,15 @@ export async function publishAnnouncement(options: AnnouncementOptions = {}): Pr
 
     // Check Cloudflare D1 content_calendar first
     try {
-      const d1Slots = await db.getCalendar(todayDate);
+      const d1Slots = (await db.getCalendar(todayDate)).filter(
+        (s) => !isFullMotionSlot(s) && !isCompilationSlot(s)
+      );
       if (d1Slots && d1Slots.length > 0) {
         matchingSlot = d1Slots.find((s) => {
           const isMorningSlot =
             s.time_slot.includes("07:") ||
             s.time_slot.includes("08:") ||
+            s.time_slot.includes("22:") ||
             s.slot_type.toLowerCase().includes("morning");
           return isEvening ? !isMorningSlot : isMorningSlot;
         }) || d1Slots[0];
@@ -2069,6 +2078,7 @@ export async function publishAnnouncement(options: AnnouncementOptions = {}): Pr
       const dayName = dayNames[nowJakarta.getDay()];
 
       const todaySlots = DAILY_CALENDAR_MONTH_1.filter((s) => {
+        if (isFullMotionSlot(s) || isCompilationSlot(s)) return false;
         if (s.date && s.date === todayDate) return true;
         if (!s.date && s.dayName === dayName) return true;
         return false;
@@ -2078,6 +2088,7 @@ export async function publishAnnouncement(options: AnnouncementOptions = {}): Pr
         const isMorningSlot =
           s.timeSlot.includes("07:") ||
           s.timeSlot.includes("08:") ||
+          s.timeSlot.includes("22:") ||
           s.slotType.toLowerCase().includes("morning");
         return isEvening ? !isMorningSlot : isMorningSlot;
       }) || todaySlots[0];

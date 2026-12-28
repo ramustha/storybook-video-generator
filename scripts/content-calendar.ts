@@ -98,6 +98,86 @@ export const SUNDAY_FULL_MOTION_2026: ScheduledSlot[] = SUNDAY_FULL_MOTION_PLAN_
   },
 ]);
 
+export const WEEKLY_BEDTIME_MARATHONS_2026: ScheduledSlot[] = [
+  {
+    date: "2026-12-18",
+    dayName: "Jumat",
+    timeSlot: "19:30 WIB",
+    slotType: "Weekly Bedtime Marathon (ID)",
+    bookSlug: "kompilasi-keluarga-ceria",
+    lang: "id",
+    format: "landscape",
+    targetPlatforms: ["YouTube (16:9)", "Facebook Watch"],
+    theme: "Kompilasi Kehangatan Rumah & Keluarga (~20 Menit Non-Stop)",
+  },
+  {
+    date: "2026-12-20",
+    dayName: "Minggu",
+    timeSlot: "19:30 WIB",
+    slotType: "Weekly Bedtime Marathon (EN)",
+    bookSlug: "kompilasi-keluarga-ceria",
+    lang: "en",
+    format: "landscape",
+    targetPlatforms: ["YouTube (16:9)", "Facebook Watch"],
+    theme: "Cozy Family & Home Stories Marathon (~20 Mins Non-Stop)",
+  },
+  {
+    date: "2026-12-25",
+    dayName: "Jumat",
+    timeSlot: "19:30 WIB",
+    slotType: "Weekly Bedtime Marathon (ID)",
+    bookSlug: "kompilasi-fabel-hewan",
+    lang: "id",
+    format: "landscape",
+    targetPlatforms: ["YouTube (16:9)", "Facebook Watch"],
+    theme: "Kompilasi Fabel Rimba & Hewan Ceria (~20 Menit Non-Stop)",
+  },
+  {
+    date: "2026-12-27",
+    dayName: "Minggu",
+    timeSlot: "19:30 WIB",
+    slotType: "Weekly Bedtime Marathon (EN)",
+    bookSlug: "kompilasi-fabel-hewan",
+    lang: "en",
+    format: "landscape",
+    targetPlatforms: ["YouTube (16:9)", "Facebook Watch"],
+    theme: "Cheerful Animal Fables Marathon (~20 Mins Non-Stop)",
+  },
+  {
+    date: "2027-01-01",
+    dayName: "Jumat",
+    timeSlot: "19:30 WIB",
+    slotType: "Weekly Bedtime Marathon (ID)",
+    bookSlug: "kompilasi-dongeng-menenangkan",
+    lang: "id",
+    format: "landscape",
+    targetPlatforms: ["YouTube (16:9)", "Facebook Watch"],
+    theme: "Kompilasi Petualangan Alam & Bintang Malam (~20 Menit Non-Stop)",
+  },
+  {
+    date: "2027-01-03",
+    dayName: "Minggu",
+    timeSlot: "19:30 WIB",
+    slotType: "Weekly Bedtime Marathon (EN)",
+    bookSlug: "kompilasi-dongeng-menenangkan",
+    lang: "en",
+    format: "landscape",
+    targetPlatforms: ["YouTube (16:9)", "Facebook Watch"],
+    theme: "Soothing Nature & Starry Bedtime Marathon (~20 Mins Non-Stop)",
+  },
+];
+
+export function isCompilationSlot(slot: {
+  bookSlug?: string;
+  book_slug?: string;
+  slotType?: string;
+  slot_type?: string;
+}): boolean {
+  const slug = slot.bookSlug || slot.book_slug || "";
+  const type = (slot.slotType || slot.slot_type || "").toLowerCase();
+  return Boolean(parseCompilationTheme(slug)) || type.includes("marathon");
+}
+
 export function isFullMotionSlot(slot: {
   slotType?: string;
   slot_type?: string;
@@ -1321,6 +1401,7 @@ export const DAILY_CALENDAR_MONTH_1: ScheduledSlot[] = [
     theme: "Anak Indonesia",
   },
   ...SUNDAY_FULL_MOTION_2026,
+  ...WEEKLY_BEDTIME_MARATHONS_2026,
 ];
 
 export const WEEKLY_SCHEDULE: ScheduledSlot[] = [
@@ -1679,7 +1760,7 @@ async function publishToday(
   dryRun: boolean,
   targetBook?: string,
   targetLang?: "id" | "en",
-  slotFilter?: "morning" | "evening" | "motion" | "auto" | "all",
+  slotFilter?: "morning" | "evening" | "motion" | "compilation" | "auto" | "all",
   force: boolean = false,
   skipPromo: boolean = false
 ) {
@@ -1725,23 +1806,25 @@ async function publishToday(
           10
         ) % 24;
 
-      let targetMode: "morning" | "evening" | "motion" = "evening";
+      let targetMode: "morning" | "evening" | "motion" | "compilation" = "evening";
       if (slotFilter === "morning") {
         targetMode = "morning";
       } else if (slotFilter === "evening") {
         targetMode = "evening";
+      } else if (slotFilter === "compilation") {
+        targetMode = "compilation";
       } else if (slotFilter === "auto") {
-        if (jakartaHour >= 6 && jakartaHour < 14) {
+        if ((jakartaHour >= 6 && jakartaHour < 14) || jakartaHour >= 21) {
           targetMode = "morning";
         } else if (jakartaHour === 15) {
           targetMode = "motion";
-        } else if (jakartaHour >= 16 && jakartaHour <= 23) {
+        } else if (jakartaHour >= 16 && jakartaHour <= 20) {
           targetMode = "evening";
         } else {
           console.warn(`\n⚠️ [SLOT AUTO] Current time is ${jakartaHour}:00 WIB, outside scheduled broadcast windows:`);
-          console.warn(`   • Morning Slot Window     : 06:00 - 13:59 WIB (Scheduled 08:30 WIB)`);
-          console.warn(`   • Sunday Full-Motion      : 15:00 - 15:59 WIB (Sunday Premiere)`);
-          console.warn(`   • Evening Slot Window     : 16:00 - 23:59 WIB (Scheduled 18:30/19:30 WIB)`);
+          console.warn(`   • Global EN Slot Window   : 21:00 - 23:59 WIB (Scheduled 22:00 WIB) or legacy 06:00 - 13:59 WIB`);
+          console.warn(`   • Sunday Full-Motion      : 15:00 - 15:59 WIB (Scheduled 15:00 WIB)`);
+          console.warn(`   • Evening ID Slot Window  : 16:00 - 20:59 WIB (Scheduled 19:00 WIB)`);
           console.warn(`🛑 Skipping automated broadcast to prevent unscheduled middle-of-the-night releases.\n`);
           return;
         }
@@ -1755,13 +1838,22 @@ async function publishToday(
         }
         slots = motionSlots;
         console.log(`🎯 Filter Slot Aktif: [SUNDAY FULL-MOTION] (${slots.length} tayangan)`);
+      } else if (targetMode === "compilation") {
+        const compSlots = slots.filter((s) => isCompilationSlot(s));
+        if (compSlots.length === 0) {
+          console.log("🌴 Tidak ada jadwal Weekly Bedtime Marathon pada hari ini.");
+          return;
+        }
+        slots = compSlots;
+        console.log(`🎯 Filter Slot Aktif: [WEEKLY BEDTIME MARATHON] (${slots.length} tayangan)`);
       } else {
         const isMorning = targetMode === "morning";
         const filtered = slots.filter((s) => {
-          if (isFullMotionSlot(s)) return false;
+          if (isFullMotionSlot(s) || isCompilationSlot(s)) return false;
           const isMorningSlot =
             s.timeSlot.includes("07:") ||
             s.timeSlot.includes("08:") ||
+            s.timeSlot.includes("22:") ||
             s.timeSlot.toLowerCase().includes("pagi") ||
             s.slotType.toLowerCase().includes("morning");
           return isMorning ? isMorningSlot : !isMorningSlot;
@@ -1991,7 +2083,7 @@ async function main() {
     const langIdx = args.indexOf("--lang");
     const lang = langIdx !== -1 && (args[langIdx + 1] === "id" || args[langIdx + 1] === "en") ? args[langIdx + 1] as "id" | "en" : undefined;
     const slotIdx = args.indexOf("--slot");
-    const slot = slotIdx !== -1 ? (args[slotIdx + 1] as "morning" | "evening" | "motion" | "auto" | "all") : "auto";
+    const slot = slotIdx !== -1 ? (args[slotIdx + 1] as "morning" | "evening" | "motion" | "compilation" | "auto" | "all") : "auto";
     await publishToday(dryRun, book, lang, slot, force, skipPromo);
   } else {
     await showToday();
