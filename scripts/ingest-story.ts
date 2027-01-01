@@ -5,6 +5,7 @@ import { execSync } from "child_process";
 import { pipeline } from "stream/promises";
 import { Readable } from "stream";
 import { S3Client, ListObjectsV2Command } from "@aws-sdk/client-s3";
+import { assertStoryAssets } from "./lib/story-asset-preflight";
 import { loadR2Config, pushStory } from "./manage-story-storage";
 import { auditAndRefineStoryQuality, getGeminiApiKey, getGroqApiKey, getOpenRouterApiKey, QualityAuditResult } from "./audit-story-quality";
 import { db } from "./lib/db";
@@ -502,15 +503,6 @@ async function processSingleStory(targetBook: CuratedBook, options: IngestOption
   await fs.writeFile(manifestPath, JSON.stringify(fullManifest, null, 2), "utf-8");
   console.log(`✔ Manifest created at ${manifestPath} (${scenesPayload.length} scenes)`);
 
-  // Initial Cloudflare D1 sync (refreshed again after audio/thumbnail paths finalize)
-  try {
-    await db.saveStory(fullManifest);
-    await db.markCuratedBookStatus(slug, "ingested");
-    console.log(`☁️ Cloudflare D1 database synchronized for newly ingested book [${slug}].`);
-  } catch (d1Err: any) {
-    console.warn("⚠️ Cloudflare D1 ingestion sync warning:", d1Err.message);
-  }
-
   // 4. Copy shared templates audio and SFX
   console.log(`\n🎵 Copying shared BGM & SFX audio pack...`);
   const templateAudioPath = path.resolve("./templates/audio/bgm_whimsical_story.m4a");
@@ -574,6 +566,23 @@ async function processSingleStory(targetBook: CuratedBook, options: IngestOption
     console.log(`⏩ Skipping audio synthesis (--skip-audio).`);
   }
 
+  // Do not promote a manifest until both language packages have actual illustrations and narration.
+  const preparedManifest = JSON.parse(await fs.readFile(manifestPath, "utf-8"));
+  const preflightFailures: string[] = [];
+  for (const lang of ["id", "en"] as const) {
+    try {
+      assertStoryAssets(preparedManifest, storyDir, lang, ["landscape", "vertical"]);
+    } catch (err: any) {
+      preflightFailures.push(err.message);
+    }
+  }
+  if (preflightFailures.length) {
+    const message = preflightFailures.join("\n");
+    if (!options.skipUpload) throw new Error(message);
+    console.warn(`⚠️ Local draft only (not synced to D1 or R2): ${message}`);
+    return;
+  }
+
   // 7. Render High-CTR Thumbnails via Remotion
   if (!options.skipThumbnail) {
     console.log(`\n🖼️ Rendering High-CTR Multi-Platform Thumbnails...`);
@@ -584,22 +593,24 @@ async function processSingleStory(targetBook: CuratedBook, options: IngestOption
     console.log(`⏩ Skipping thumbnail render (--skip-thumbnail).`);
   }
 
-  // 7.5 Persist updated manifest (with audio durations + thumbnail paths) to Cloudflare D1
-  try {
-    const finalizedManifest = JSON.parse(await fs.readFile(manifestPath, "utf-8"));
-    await db.saveStory(finalizedManifest);
-    await db.markCuratedBookStatus(slug, "ingested");
-    console.log(`☁️ Cloudflare D1 updated with final audio/thumbnail manifest for [${slug}].`);
-  } catch (d1Err: any) {
-    console.warn("⚠️ Cloudflare D1 final sync warning:", d1Err.message);
-  }
-
   // 8. Upload Assets & Manifest to Cloudflare R2
   if (!options.skipUpload) {
     console.log(`\n☁️  Uploading Story Package to Cloudflare R2 (zayn-storybook)...`);
     await pushStory(slug, { force: options.force });
   } else {
     console.log(`⏩ Skipping Cloudflare R2 push (--skip-upload).`);
+  }
+
+  // Persist final metadata only after a successful R2 upload.
+  if (!options.skipUpload) {
+    try {
+      const finalizedManifest = JSON.parse(await fs.readFile(manifestPath, "utf-8"));
+      await db.saveStory(finalizedManifest);
+      await db.markCuratedBookStatus(slug, "ingested");
+      console.log(`☁️ Cloudflare D1 updated with final audio/thumbnail manifest for [${slug}].`);
+    } catch (d1Err: any) {
+      console.warn("⚠️ Cloudflare D1 final sync warning:", d1Err.message);
+    }
   }
 
   // 9. Storage Cleanup: Purge intermediate raw PDF extraction scans

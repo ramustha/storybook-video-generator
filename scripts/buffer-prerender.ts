@@ -7,10 +7,12 @@ import {
   checkStoryBufferedVideos,
   hasDraftMotionSpecInR2,
   hasStoryManifestInR2,
+  inspectStoryReadinessInR2,
   pullDraftMotionSpec,
   pushCompilationBuffer,
   pushDraftMotionSpec,
 } from "./manage-story-storage";
+import { assertStoryAssets, StoryFormat } from "./lib/story-asset-preflight";
 import { generateEduMotionSpec } from "../src/motion/generate-edu-motion-spec";
 import { db } from "./lib/db";
 import { getTelegramConfig, notifyTelegramFailure, sendTelegramMessage } from "./notify-telegram";
@@ -205,6 +207,20 @@ async function main() {
     const hasRequiredVideos = hasRequiredBufferVideos(bufferStatus, slot.format, slot.lang);
 
     if (hasRequiredVideos && !force) {
+      try {
+        const readiness = await inspectStoryReadinessInR2({
+          bookSlug: slot.bookSlug, lang: slot.lang,
+          requireLandscape: req.requireLandscape, requireVertical: req.requireVertical,
+          isFullMotion: isFullMotionSlot(slot), isCompilation: Boolean(compTheme),
+        });
+        if (!readiness.ready) {
+          throw new Error(`Incomplete R2 package (existing MP4 retained): ${readiness.missingItems.join(", ")}`);
+        }
+      } catch (err: any) {
+        console.error(`   ❌ [BUFFER HIT NOT READY] ${slot.bookSlug} [${slot.lang.toUpperCase()}]: ${err.message}`);
+        failures.push({ bookSlug: slot.bookSlug, lang: slot.lang, date: slot.date, error: err.message });
+        continue;
+      }
       console.log(`   🟢 [BUFFER HIT] Required MP4 buffer (${req.renderFormatArg.toUpperCase()}) already exists in Cloudflare R2!`);
       console.log(`   ⏩ Skipping render. This story is ready for instant broadcast on ${slot.date}.`);
       if (!dryRun) {
@@ -399,6 +415,20 @@ async function main() {
 
           console.log(`   🎬 Rendering Remotion videos (${req.renderFormatArg}) for [${bSlot.lang.toUpperCase()}]...`);
           try {
+            const formats: StoryFormat[] = [];
+            if (req.requireLandscape) formats.push("landscape");
+            if (req.requireVertical) formats.push("vertical");
+            if (!existsSync(localMotionSpec)) {
+              const readiness = await inspectStoryReadinessInR2({
+                bookSlug: slot.bookSlug, lang: bSlot.lang,
+                requireLandscape: req.requireLandscape, requireVertical: req.requireVertical,
+              });
+              if (!readiness.hasManifest || !readiness.hasAssets) {
+                const assetGaps = readiness.missingItems.filter((item) => !item.startsWith("rendered "));
+                throw new Error(`Incomplete R2 package: ${assetGaps.join(", ")}. Repair and sync the source files; no automatic overwrite.`);
+              }
+            }
+            assertStoryAssets(localManifest, path.dirname(localStoryJsonPath), bSlot.lang, formats);
             execSync(
               `npx tsx scripts/render-book.ts --book "${slot.bookSlug}" --lang "${bSlot.lang}" --format "${req.renderFormatArg}" --resolution 1080p`,
               { stdio: "inherit", timeout: SLOT_RENDER_TIMEOUT_MS }

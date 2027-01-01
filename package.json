@@ -42,6 +42,7 @@
     "project:add": "tsx scripts/manage-projects.ts --add",
     "project:reset": "tsx scripts/manage-projects.ts --reset",
     "test": "tsx scripts/test-quota-rotator.ts",
+    "test:assets": "node --import tsx scripts/test-story-asset-preflight.ts",
     "test:meta": "tsx scripts/test-meta-connection.ts",
     "refresh:meta": "tsx scripts/refresh-meta-token.ts",
     "auth:threads": "tsx scripts/auth-threads.ts",
