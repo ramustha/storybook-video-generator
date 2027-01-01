@@ -2,7 +2,7 @@ import { chromium } from "playwright";
 import path from "path";
 import os from "os";
 import fs from "fs/promises";
-import { existsSync } from "fs";
+import { existsSync, statSync } from "fs";
 import { execSync } from "child_process";
 
 /**
@@ -101,15 +101,23 @@ export async function renderEduMotionVideo(options: RenderMotionVideoOptions): P
   // Check for format-specific HTML & audio (index-16x9.html / vo_combined-16x9.mp3 vs index-9x16.html / vo_combined-9x16.mp3)
   const formatHtml = path.join(motionDir, format === "vertical" ? "index-9x16.html" : "index-16x9.html");
   const defaultHtml = path.join(motionDir, "index.html");
-  const htmlPath = existsSync(formatHtml) ? formatHtml : defaultHtml;
+  const nonempty = (file: string) => {
+    try {
+      const stat = statSync(file);
+      return stat.isFile() && stat.size > 0;
+    } catch {
+      return false;
+    }
+  };
+  const htmlPath = nonempty(formatHtml) ? formatHtml : defaultHtml;
   const formatVo = path.join(motionDir, format === "vertical" ? "vo_combined-9x16.mp3" : "vo_combined-16x9.mp3");
   const defaultVo = path.join(motionDir, "vo_combined.mp3");
-  const voMp3Path = existsSync(formatVo) ? formatVo : defaultVo;
+  const voMp3Path = nonempty(formatVo) ? formatVo : defaultVo;
 
-  if (!existsSync(htmlPath)) {
+  if (!nonempty(htmlPath)) {
     throw new Error(`Edu-Motion stage HTML not found at: ${htmlPath}`);
   }
-  if (!existsSync(voMp3Path)) {
+  if (!nonempty(voMp3Path)) {
     throw new Error(`Edu-Motion combined voiceover MP3 not found at: ${voMp3Path}`);
   }
 
