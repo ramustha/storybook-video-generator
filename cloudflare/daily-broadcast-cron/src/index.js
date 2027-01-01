@@ -81,29 +81,35 @@ export default {
         );
       }
     }
-    // 3. Wave 3 (13:30 UTC = 20:30 WIB ID) & Wave 2 (16:30 UTC = 23:30 WIB EN, or legacy 05:30 UTC) Post-Publish Funnel
-    else if (cron === "30 13,16 * * *" || cron === "30 5,13 * * *") {
-      const isWave2 = utcHour !== 13;
+    // 3A. Compilation: fold 12:30 UTC into the existing social-wave cron to stay within five triggers.
+    // Keep the separately planned dedicated cron handler available for a future coordinated migration.
+    else if ((cron === "30 5,12,13 * * *" && utcHour === 12) || cron === "30 12 * * 5,0") {
+      const utcDay = scheduledDate.getUTCDay();
+      const delayMs = Date.now() - scheduledDate.getTime();
+      if (!Number.isFinite(event.scheduledTime) || utcHour !== 12 || scheduledDate.getUTCMinutes() !== 30 || delayMs < 0 || delayMs > 30 * 60 * 1000 || (utcDay !== 5 && utcDay !== 0)) {
+        console.log("Skipping compilation outside its Friday/Sunday 19:30 WIB dispatch window.");
+        return;
+      }
+      ctx.waitUntil(
+        dispatchWorkflow(env, "daily-broadcast.yml", {
+          action: "broadcast",
+          slot: "compilation",
+          book: "auto",
+          lang: utcDay === 5 ? "id" : "en",
+          dry_run: false,
+        })
+      );
+    }
+    // 3. Production Wave 2 (05:30 UTC = 12:30 WIB) & Wave 3 (13:30 UTC = 20:30 WIB).
+    // The future 16:30 UTC Wave 2 handler is retained but is not scheduled in wrangler.toml.
+    else if (cron === "30 13,16 * * *" || cron === "30 5,13 * * *" || cron === "30 5,12,13 * * *") {
+      const isWave2 = cron === "30 13,16 * * *" ? utcHour !== 13 : utcHour < 10;
       ctx.waitUntil(
         dispatchWorkflow(env, "daily-broadcast.yml", {
           action: isWave2 ? "wave2" : "wave3",
           slot: isWave2 ? "morning" : "evening",
           book: "auto",
           lang: isWave2 ? "en" : "id",
-          dry_run: false,
-        })
-      );
-    }
-    // 3A. Weekly ~20 Min Bedtime Marathon Compilation (12:30 UTC = 19:30 WIB: Fri ID / Sun EN)
-    else if (cron === "30 12 * * 5,0") {
-      const utcDay = scheduledDate.getUTCDay();
-      const marathonLang = utcDay === 0 ? "en" : "id";
-      ctx.waitUntil(
-        dispatchWorkflow(env, "daily-broadcast.yml", {
-          action: "broadcast",
-          slot: "compilation",
-          book: "auto",
-          lang: marathonLang,
           dry_run: false,
         })
       );
@@ -133,7 +139,8 @@ export default {
       } else if (utcHour === 10) {
         ctx.waitUntil(
           dispatchWorkflow(env, "readiness-check.yml", {
-            slot: "all",
+            // Production retains the separate morning H-2 run. Change to "all" only with the future EN schedule migration.
+            slot: "evening",
             dry_run: false,
           })
         );
