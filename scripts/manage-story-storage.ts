@@ -2,6 +2,7 @@ import fs from "fs/promises";
 import { existsSync, createReadStream, createWriteStream } from "fs";
 import path from "path";
 import { pipeline } from "stream/promises";
+import { inspectStoryAssets, StoryFormat } from "./lib/story-asset-preflight";
 import { validateStoryMotionSpec } from "../src/motion/edu-motion-spec";
 import {
   S3Client,
@@ -566,8 +567,9 @@ export async function hasStoryManifestInR2(bookSlug: string): Promise<boolean> {
       })
     );
     return true;
-  } catch {
-    return false;
+  } catch (err: any) {
+    if (err?.$metadata?.httpStatusCode === 404 || err?.name === "NotFound" || err?.name === "NoSuchKey") return false;
+    throw err;
   }
 }
 
@@ -733,10 +735,10 @@ export async function inspectStoryReadinessInR2(params: {
   requireVertical: boolean;
   isFullMotion?: boolean;
   isCompilation?: boolean;
-}): Promise<StoryR2Readiness> {
+}, client?: { s3: Pick<S3Client, "send">; bucketName: string }): Promise<StoryR2Readiness> {
   const { bookSlug, lang, requireLandscape, requireVertical, isFullMotion, isCompilation } = params;
-  const r2 = await loadR2Config();
-  const s3 = getS3Client(r2);
+  const r2 = client ?? await loadR2Config();
+  const s3 = client?.s3 ?? getS3Client(r2 as R2Config);
   const keys: string[] = [];
   let token: string | undefined;
 
@@ -749,20 +751,34 @@ export async function inspectStoryReadinessInR2(params: {
       })
     );
     for (const obj of res.Contents || []) {
-      if (obj.Key) keys.push(obj.Key);
+      if (obj.Key && (obj.Size ?? 0) > 0) keys.push(obj.Key);
     }
     token = res.IsTruncated ? res.NextContinuationToken : undefined;
   } while (token);
 
   const localMotionSpec = path.resolve("./stories", bookSlug, "motion-spec.json");
   const hasManifest = isCompilation || keys.some((k) => k === `stories/${bookSlug}/story.json`);
-  const hasAssets =
-    isCompilation ||
-    keys.some(
-      (k) =>
-        k.startsWith(`stories/${bookSlug}/assets/`) ||
-        k.startsWith(`stories/${bookSlug}/motion/`)
-    );
+  const assetMissing: string[] = [];
+  if (!isCompilation && hasManifest) {
+    const prefix = `stories/${bookSlug}/`;
+    const response = await s3.send(new GetObjectCommand({
+      Bucket: r2.bucketName,
+      Key: `${prefix}story.json`,
+    }));
+    const raw = await response.Body?.transformToString();
+    let manifest: any = null;
+    try {
+      manifest = JSON.parse(raw || "");
+    } catch {
+      // Invalid JSON is an incomplete package, not a ready story.
+    }
+    const formats: StoryFormat[] = [];
+    if (requireLandscape) formats.push("landscape");
+    if (requireVertical) formats.push("vertical");
+    const available = new Set(keys);
+    assetMissing.push(...inspectStoryAssets(manifest, lang, formats, (rel) => available.has(prefix + rel), isFullMotion));
+  }
+  const hasAssets = Boolean(isCompilation || (hasManifest && assetMissing.length === 0));
   const hasMotionSpec =
     !isFullMotion ||
     keys.some((k) => k === `stories/${bookSlug}/motion-spec.json`) ||
@@ -774,7 +790,7 @@ export async function inspectStoryReadinessInR2(params: {
 
   const missingItems: string[] = [];
   if (!hasManifest) missingItems.push("story.json manifest (R2)");
-  if (!hasAssets) missingItems.push("assets/illustrations or motion staging (R2)");
+  if (assetMissing.length) missingItems.push(...assetMissing.map((item) => `${item} (R2)`));
   if (!hasMotionSpec) missingItems.push("motion-spec.json (Full-Motion Creative AI)");
   if (!hasLandscapeVideo) missingItems.push(`rendered ${lang.toUpperCase()} 16:9 MP4 (R2)`);
   if (!hasVerticalVideo) missingItems.push(`rendered ${lang.toUpperCase()} 9:16 MP4 (R2)`);
