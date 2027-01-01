@@ -96,6 +96,25 @@ npm run upload -- --book <book-slug> --lang all --force
 npx tsx scripts/upload-youtube.ts --book <book-slug> --lang all --update-thumbnails
 ```
 
+### Asset preflight before rendering
+
+A `story.json` alone does **not** make a book ready. The renderer and buffer now verify the
+actual nonempty scene artwork and narration for each requested language and format.
+Edu-Motion checks its compiled stage HTML and combined voiceover; marathon compilations retain
+their existing export-only readiness rule. Missing word timing JSON and optional Foley remain
+supported by the renderer's existing fallbacks. This checks completeness, not media decoding or quality.
+
+To diagnose a partial package without rendering, uploading or generating media:
+
+```bash
+npm run render -- --book <book-slug> --lang all --format all --preflight-only
+npm run test:assets
+```
+
+Repair the specific missing paths in the local package and sync the corrected package before
+retrying the buffer. Existing R2 assets or MP4s are not deleted or automatically overwritten
+on preflight failure. A failed R2 lookup is not treated as authorization to re-ingest.
+
 ### 5. Multi-Project Google Cloud Quota Pool
 Scale YouTube upload capacity indefinitely (+10,000 units/day per GCP project):
 ```bash
