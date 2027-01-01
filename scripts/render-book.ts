@@ -10,6 +10,7 @@ import { renderEduMotionVideo, resolveFfmpegBinaries } from "../src/motion/rende
 import { alignRawWordsToManuscript } from "../src/subtitles/sync-timings";
 import { buildVerticalTeaserStory, computeStoryDurationSeconds } from "./lib/vertical-teaser";
 import { resolveStoryDisplayTitle } from "./lib/seo-formatter";
+import { assertStoryAssets, hasLocalStoryAsset, isMotionStory, sceneNarration } from "./lib/story-asset-preflight";
 
 async function main() {
   const args = process.argv.slice(2);
@@ -22,6 +23,9 @@ async function main() {
   const requestedFormat = getArg("--format") || "all";
   const langArg = (getArg("--lang") || "all") as "id" | "en" | "all";
   const resolution = getArg("--resolution") || "1080p";
+  if (!["id", "en", "all"].includes(langArg) || !["landscape", "vertical", "both", "all"].includes(requestedFormat)) {
+    throw new Error("Invalid --lang or --format");
+  }
 
   const storyDir = path.resolve(`./stories/${bookSlug}`);
   const manifestPath = path.join(storyDir, "story.json");
@@ -39,13 +43,24 @@ async function main() {
       ? ["landscape", "vertical"]
       : [requestedFormat as "landscape" | "vertical"];
 
+  const preflightFailures: string[] = [];
+  for (const lang of languages) {
+    try {
+      assertStoryAssets(rawManifest, storyDir, lang, formats);
+    } catch (err: any) {
+      preflightFailures.push(err.message);
+    }
+  }
+  if (preflightFailures.length) throw new Error(preflightFailures.join("\n"));
+  if (args.includes("--preflight-only")) {
+    console.log(`✔ Asset preflight passed for [${bookSlug}]`);
+    return;
+  }
+
   let serveUrl: string | null = null;
 
   for (const lang of languages) {
-    const motionStageHtml = path.join(storyDir, "motion", lang, "index.html");
-    const isEduMotionTrack = rawManifest.pipelineTrack === "edu-motion" || existsSync(motionStageHtml);
-
-    if (isEduMotionTrack && existsSync(motionStageHtml)) {
+    if (isMotionStory(rawManifest, hasLocalStoryAsset(storyDir))) {
       console.log(`\n⚡ [Edu-Motion Track] Detected self-contained Motion Stage for "${rawManifest.title}" [${lang.toUpperCase()}]`);
       const exportLangDir = lang === "en" ? path.join(storyDir, "exports/en") : path.join(storyDir, "exports/id");
       await fs.mkdir(exportLangDir, { recursive: true });
@@ -95,19 +110,14 @@ async function main() {
     if (lang === "en") {
       storyData.title = resolveStoryDisplayTitle(rawManifest, "en");
       storyData.language = "en-US";
-      for (const scene of storyData.scenes) {
-        if (scene.audio?.en) {
-          scene.audio.text = scene.audio.en.text;
-          scene.audio.audioPath = scene.audio.en.audioPath;
-          scene.audio.wordsPath = scene.audio.en.wordsPath;
-          if (scene.audio.en.durationSeconds) {
-            scene.durationSeconds = scene.audio.en.durationSeconds;
-          }
-        }
-        if (scene.moralHeadlineEn) {
-          scene.moralHeadline = scene.moralHeadlineEn;
-        }
+    }
+    for (const scene of storyData.scenes) {
+      const narration = sceneNarration(scene, lang);
+      scene.audio = { ...scene.audio, ...narration, text: narration?.text, audioPath: narration?.audioPath, wordsPath: narration?.wordsPath };
+      if (narration?.durationSeconds && (lang === "en" || scene.audio.id)) {
+        scene.durationSeconds = narration.durationSeconds;
       }
+      if (lang === "en" && scene.moralHeadlineEn) scene.moralHeadline = scene.moralHeadlineEn;
     }
 
     // Load words json for active language with robust fallbacks
