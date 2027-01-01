@@ -124,6 +124,8 @@ View the interactive, filterable multi-platform catalog and Creative Commons com
 
 ## 🤖 Using as an AI Coding Skill
 
+For **original English-first storybooks** (bespoke illustrations, natural ElevenLabs narration, offline rendering and technical QC), also install [`skills/storybook-original-en-production/`](./skills/storybook-original-en-production/). This is a private-production profile; it does not automate publishing or modify the existing release calendar.
+
 This repository includes a universal agent skill definition in [`skills/storybook-video-generator/`](./skills/storybook-video-generator/) compatible with:
 * **Google Antigravity / Gemini CLI**: Place in `~/.gemini/config/skills/storybook-video-generator/`
 * **Anthropic Claude Code**: Place in `~/.claude/skills/storybook-video-generator/`
