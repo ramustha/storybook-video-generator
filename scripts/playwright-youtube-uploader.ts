@@ -3,13 +3,14 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync } from "fs";
 import { spawn } from "child_process";
+import { requireAudience } from "./lib/youtube-audience";
 
 export interface BrowserUploadOptions {
   videoPath: string;
   title: string;
   description: string;
   thumbnailPath?: string;
-  isMadeForKids?: boolean;
+  isMadeForKids: boolean;
   privacy?: "public" | "unlisted" | "private";
   headless?: boolean;
   timeoutMs?: number;
@@ -182,12 +183,13 @@ export async function uploadVideoViaBrowser(
     title,
     description,
     thumbnailPath,
-    isMadeForKids = false,
+    isMadeForKids,
     privacy = "public",
     headless = true,
     timeoutMs = 300000, // 5 minutes default
   } = options;
 
+  requireAudience(isMadeForKids);
   if (!existsSync(videoPath)) {
     throw new Error(`Video file not found at: ${videoPath}`);
   }
@@ -343,6 +345,11 @@ export async function uploadVideoViaBrowser(
 
     const audienceRadio = page.locator(audienceSelector).first();
     await audienceRadio.click({ force: true });
+    // Do not advance or publish unless the explicit audience selection is confirmed.
+    await page.waitForFunction((selector) => {
+      const el = document.querySelector(selector) as (HTMLElement & { checked?: boolean }) | null;
+      return el?.getAttribute("aria-checked") === "true" || el?.checked === true;
+    }, audienceSelector, { timeout: 5000 });
 
     // 5. Navigate through steps until Visibility tab is reached
     console.log("➡️ Advancing wizard steps to Visibility...");
