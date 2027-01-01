@@ -184,6 +184,7 @@ async function main() {
       item.lang,
       "--format",
       "vertical",
+      "--made-for-kids",
       "--privacy",
       "public",
     ];

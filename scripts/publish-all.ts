@@ -251,6 +251,7 @@ async function main() {
           currentLang,
           "--format",
           "all",
+          "--made-for-kids",
           "--privacy",
           options.privacy || "public",
         ];

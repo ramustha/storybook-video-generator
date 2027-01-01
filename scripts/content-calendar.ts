@@ -1938,7 +1938,7 @@ async function publishToday(
           ]);
         }
 
-        const ytArgs = ["tsx", "scripts/upload-youtube.ts", "--compilation", compTheme, "--lang", slot.lang];
+        const ytArgs = ["tsx", "scripts/upload-youtube.ts", "--compilation", compTheme, "--lang", slot.lang, "--made-for-kids"];
         if (dryRun) ytArgs.push("--dry-run");
         if (force) ytArgs.push("--force");
         await runChildCommand("npx", ytArgs);

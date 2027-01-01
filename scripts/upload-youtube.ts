@@ -3,7 +3,7 @@ import { createReadStream, existsSync } from "fs";
 import { execSync } from "child_process";
 import path from "path";
 import http from "http";
-import url from "url";
+import url, { pathToFileURL } from "url";
 import readline from "readline";
 import { google } from "googleapis";
 import { uploadVideoViaBrowser, launchInteractiveLogin } from "./playwright-youtube-uploader";
@@ -24,6 +24,7 @@ import {
 import { resolveFfmpegBinaries } from "../src/motion/render-motion-stage";
 import { isEligibleForYoutubeShorts } from "./lib/vertical-teaser";
 import { db } from "./lib/db";
+import { resolveYoutubeAudience, youtubeStatus, updateYoutubeVideoStatus, type YoutubePrivacy } from "./lib/youtube-audience";
 
 const SCOPES = [
   "https://www.googleapis.com/auth/youtube.upload",
@@ -302,7 +303,7 @@ async function verifyChannel(youtube: any) {
 /**
  * Uploads a video file with resumable stream.
  */
-async function uploadVideo(
+export async function uploadVideo(
   youtube: any,
   filePath: string,
   metadata: {
@@ -313,10 +314,11 @@ async function uploadVideo(
     localizations?: Record<string, { title: string; description: string }>;
     categoryId?: string;
     privacyStatus: "public" | "unlisted" | "private";
-    isMadeForKids?: boolean;
+    isMadeForKids: boolean;
     publishAt?: string;
   }
 ): Promise<string> {
+  const statusBody = youtubeStatus(metadata.privacyStatus, metadata.isMadeForKids, metadata.publishAt);
   const fileSize = (await fs.stat(filePath)).size;
   const fileSizeMB = (fileSize / (1024 * 1024)).toFixed(1);
 
@@ -326,16 +328,6 @@ async function uploadVideo(
     console.log(`   Privacy: PRIVATE (Scheduled for publication at ${metadata.publishAt})`);
   } else {
     console.log(`   Privacy: ${metadata.privacyStatus.toUpperCase()}`);
-  }
-
-  const statusBody: any = {
-    selfDeclaredMadeForKids: metadata.isMadeForKids ?? false,
-  };
-  if (metadata.publishAt) {
-    statusBody.privacyStatus = "private";
-    statusBody.publishAt = new Date(metadata.publishAt).toISOString();
-  } else {
-    statusBody.privacyStatus = metadata.privacyStatus;
   }
 
   const safeTitle = sanitizeTitle(metadata.title, 95);
@@ -456,6 +448,7 @@ async function checkRemoteVideoStatus(
   youtube: any,
   videoId: string
 ): Promise<{ exists: boolean; title?: string; status?: string; privacy?: string }> {
+  if (!youtube) return { exists: false };
   try {
     const res = await youtube.videos.list({
       part: ["snippet", "status"],
@@ -510,6 +503,7 @@ async function searchChannelForDuplicate(
   expectedLang?: "id" | "en",
   expectedFormat?: "landscape" | "vertical"
 ): Promise<{ videoId: string; title: string } | null> {
+  if (!youtube) return null;
   const coreQuery = stripGenericTitlePrefix(expectedStoryTitle || searchTitle);
   const cleanCore = coreQuery.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (cleanCore.length < 6) return null;
@@ -786,38 +780,11 @@ async function deleteRemoteVideo(youtube: any, videoId: string) {
  * Updates video visibility status (public, unlisted, private) or schedules publication.
  */
 async function updateVideoPrivacy(
-  youtube: any,
-  videoId: string,
-  privacyStatus: "public" | "unlisted" | "private",
-  publishAt?: string
+  youtube: any, videoId: string, privacyStatus: YoutubePrivacy,
+  madeForKids: boolean, publishAt?: string
 ) {
-  console.log(
-    `🔒 Updating privacy status on YouTube for video ${videoId} to [${
-      publishAt ? `PRIVATE (Scheduled: ${publishAt})` : privacyStatus.toUpperCase()
-    }]...`
-  );
-  try {
-    const statusBody: any = {
-      selfDeclaredMadeForKids: false,
-    };
-    if (publishAt) {
-      statusBody.privacyStatus = "private"; // YouTube API requires privacyStatus to be 'private' when publishAt is set
-      statusBody.publishAt = new Date(publishAt).toISOString();
-    } else {
-      statusBody.privacyStatus = privacyStatus;
-    }
-
-    await youtube.videos.update({
-      part: ["status"],
-      requestBody: {
-        id: videoId,
-        status: statusBody,
-      },
-    });
-    console.log(`✔ Video privacy updated successfully for ${videoId}`);
-  } catch (err: any) {
-    console.warn(`⚠️ Video privacy update error: ${err.message}`);
-  }
+  await updateYoutubeVideoStatus(youtube, videoId, privacyStatus, madeForKids, publishAt);
+  console.log(`✔ Video privacy and audience updated successfully for ${videoId}`);
 }
 
 /**
@@ -878,7 +845,6 @@ async function main() {
   const privacy = (getArg("--privacy") as "public" | "unlisted" | "private") || "public";
   const setPrivacy = getArg("--set-privacy") as "public" | "unlisted" | "private" | undefined;
   const scheduleTime = getArg("--schedule") || getArg("--publish-at");
-  const isMadeForKids = args.includes("--made-for-kids");
   const requestedLang = (getArg("--lang") || "all") as "id" | "en" | "all" | "both";
   const isForceReplace = args.includes("--force") || args.includes("--replace");
   const isUpdateMetadata = args.includes("--update-metadata") || args.includes("--resync-all");
@@ -889,6 +855,7 @@ async function main() {
   const isHeadful = args.includes("--headful") || args.includes("--headed");
 
   if (args.includes("--login") || args.includes("--auth-browser")) {
+    if (isDryRun) throw new Error("--dry-run cannot be combined with --login");
     const loginOk = await launchInteractiveLogin();
     process.exit(loginOk ? 0 : 1);
   }
@@ -959,11 +926,28 @@ async function main() {
     }
   }
 
+  // Auth-only and thumbnail-only calls do not mutate audience or video visibility.
+  // Every insertion or status-changing operation needs the explicit declaration.
+  const audienceRequired = !args.includes("--auth-only") &&
+    (!isUpdateThumbnailsOnly || isUpdateMetadata || Boolean(setPrivacy || scheduleTime));
+  const isMadeForKids = audienceRequired
+    ? resolveYoutubeAudience(args, manifest, Boolean(compilationTheme))
+    : undefined;
+  if (audienceRequired) {
+    const status = youtubeStatus(setPrivacy || privacy, isMadeForKids, scheduleTime);
+    console.log(`YouTube status plan: ${JSON.stringify(status)}`);
+  }
+  if (isDryRun && args.includes("--auth-only")) throw new Error("--dry-run cannot be combined with --auth-only");
+  if (isDryRun && isUpdateThumbnailsOnly) {
+    console.log("[DRY RUN] No thumbnail or status mutations; no YouTube connection.");
+    return;
+  }
+
   // 1. Authorize YouTube API Client (Multi-Project Quota Rotator or Fallback)
   let rotator: QuotaRotator | null = null;
   let oauth2Client: any = null;
   let youtube: any = null;
-  if (engine !== "playwright") {
+  if (!isDryRun && engine !== "playwright") {
     try {
       rotator = new QuotaRotator();
       await rotator.init();
@@ -1122,7 +1106,7 @@ async function main() {
         lang,
         categoryId: "27",
         privacyStatus: privacy,
-        isMadeForKids: false,
+        isMadeForKids: isMadeForKids!,
         publishAt: scheduleTime ? new Date(scheduleTime).toISOString() : undefined,
       });
       if (thumbnailPath) {
@@ -1165,6 +1149,11 @@ async function main() {
 
   // If user only wants to update visibility status or schedule publishing
   if (setPrivacy || scheduleTime) {
+    if (isDryRun) {
+      console.log("[DRY RUN] Would update existing video status; no YouTube or manifest mutation.");
+      return;
+    }
+    if (!youtube) throw new Error("Visibility and scheduling require the authenticated YouTube API.");
     console.log(`\n======================================================`);
     console.log(`🔒 Updating YouTube Visibility for [${bookSlug.toUpperCase()}]`);
     console.log(`   Target Setting: ${scheduleTime ? `Scheduled release at ${scheduleTime}` : setPrivacy?.toUpperCase()}`);
@@ -1187,7 +1176,7 @@ async function main() {
           : (manifest.exports as any)?.vertical?.youtubeId);
 
       if ((format === "landscape" || format === "all") && landscapeId) {
-        await updateVideoPrivacy(youtube, landscapeId, setPrivacy || "unlisted", scheduleTime);
+        await updateVideoPrivacy(youtube, landscapeId, setPrivacy || "unlisted", isMadeForKids!, scheduleTime);
         if (!(manifest as any).publications) (manifest as any).publications = {};
         if (!(manifest as any).publications.youtube) (manifest as any).publications.youtube = {};
         if (!(manifest as any).publications.youtube[lang]) (manifest as any).publications.youtube[lang] = {};
@@ -1199,7 +1188,7 @@ async function main() {
       }
 
       if ((format === "vertical" || format === "all") && verticalId) {
-        await updateVideoPrivacy(youtube, verticalId, setPrivacy || "unlisted", scheduleTime);
+        await updateVideoPrivacy(youtube, verticalId, setPrivacy || "unlisted", isMadeForKids!, scheduleTime);
         if (!(manifest as any).publications) (manifest as any).publications = {};
         if (!(manifest as any).publications.youtube) (manifest as any).publications.youtube = {};
         if (!(manifest as any).publications.youtube[lang]) (manifest as any).publications.youtube[lang] = {};
@@ -1492,7 +1481,7 @@ async function main() {
                 title: landscapeTitle,
                 description: landscapeDesc,
                 thumbnailPath,
-                isMadeForKids,
+                isMadeForKids: isMadeForKids!,
                 privacy,
                 headless: !isHeadful,
               });
@@ -1526,7 +1515,7 @@ async function main() {
                   lang,
                   localizations: landscapeLocalizations,
                   privacyStatus: privacy,
-                  isMadeForKids,
+                  isMadeForKids: isMadeForKids!,
                   publishAt: scheduleTime,
                 });
 
@@ -1543,7 +1532,7 @@ async function main() {
               lang,
               localizations: landscapeLocalizations,
               privacyStatus: privacy,
-              isMadeForKids,
+              isMadeForKids: isMadeForKids!,
               publishAt: scheduleTime,
             });
 
@@ -1618,7 +1607,7 @@ async function main() {
             currentLandscapePlaylistUrl = landscapePlaylistUrl;
           }
 
-          if (!remoteCheck.exists || isForceReplace) {
+          if (isMadeForKids === false && (!remoteCheck.exists || isForceReplace)) {
             await postYoutubeFirstComment(
               youtube,
               targetVideoId,
@@ -1787,7 +1776,7 @@ async function main() {
               title: shortsTitle,
               description: shortsDesc,
               thumbnailPath: verticalThumbnailPath,
-              isMadeForKids,
+              isMadeForKids: isMadeForKids!,
               privacy,
               headless: !isHeadful,
             });
@@ -1831,7 +1820,7 @@ async function main() {
                 lang,
                 localizations: verticalLocalizations,
                 privacyStatus: privacy,
-                isMadeForKids,
+                isMadeForKids: isMadeForKids!,
                 publishAt: scheduleTime,
               });
 
@@ -1848,7 +1837,7 @@ async function main() {
             lang,
             localizations: verticalLocalizations,
             privacyStatus: privacy,
-            isMadeForKids,
+            isMadeForKids: isMadeForKids!,
             publishAt: scheduleTime,
           });
 
@@ -1900,7 +1889,7 @@ async function main() {
           isEduMotion: (manifest as any).pipelineTrack === "edu-motion",
         });
 
-        if (!remoteShortsCheck.exists || isForceReplace) {
+        if (isMadeForKids === false && (!remoteShortsCheck.exists || isForceReplace)) {
           await postYoutubeFirstComment(
             youtube,
             targetShortsId,
@@ -1934,7 +1923,7 @@ async function main() {
     }
   }
 
-  if (autoCleanup) {
+  if (autoCleanup && !isDryRun) {
     const rawPagesDir = path.join(storyDir, "raw/pages");
     if (existsSync(rawPagesDir)) {
       await fs.rm(rawPagesDir, { recursive: true, force: true });
@@ -1948,4 +1937,6 @@ async function main() {
   console.log(`   To SCHEDULE release for later:  npm run upload -- --book ${bookSlug} --schedule "2026-11-03T10:00:00Z"`);
 }
 
-main().catch(console.error);
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+  main().catch((err) => { console.error(err); process.exitCode = 1; });
+}
