@@ -5,6 +5,8 @@ description: Create structured bilingual children's storybook videos (Bahasa Ind
 
 # Storybook & AI Video Storyboard Generator
 
+> **Original English-first production:** For new original stories, EN natural ElevenLabs narration and bespoke cut-paper artwork, use [storybook-original-en-production](../storybook-original-en-production/SKILL.md). Its private approval, rights, voice, QC and release gates take precedence for that profile; do not send original stories through the archival source-book pipeline or change live schedules merely to produce private previews. Public availability of a book does not establish commercial adaptation rights.
+
 Transforms open-license children's storybooks and creative folklore concepts into cinematic animated videos with **bilingual editions by default (Bahasa Indonesia & English)** for YouTube (16:9) and TikTok/Shorts/Reels (9:16) using **Dual-Track Production** (Deterministic Remotion book archival or Dynamic Playwright + GSAP educational motion), 100% shared visual consistency bibles, neural voiceover, tactile Foley/ASMR sound design, and automated multi-platform distribution.
 
 ## Quick Reference & Prerequisites
